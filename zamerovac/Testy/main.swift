@@ -435,8 +435,104 @@ test("DXF s otvory a místnostmi") {
     check(wallLines == 6, "stěny přerušené otvory, úseček \(wallLines)")
     check(dxf.contains("ANSI_1250"), "kódová stránka")
     let data = DXFExporter().exportData(plan: plan)
-    // Na Linuxu chybí kódování Windows-1250 (použije se UTF-8); na iPadu je k dispozici.
-    check(data.count > 100, "data DXF")
+    // „ň“ je ve Windows-1250 bajt 0xF2 (vlastní převod, funguje i na Linuxu).
+    check(data.contains(0xF2) && !data.contains(0xC5), "DXF ve Windows-1250")
+}
+
+test("Kódování Windows-1250") {
+    check(CP1250.encode("čřžý") == [0xE8, 0xF8, 0x9E, 0xFD], "malá písmena")
+    check(CP1250.encode("ČŘŽÝ") == [0xC8, 0xD8, 0x8E, 0xDD], "velká písmena")
+    check(CP1250.encode("c\u{30C}") == [0xE8], "rozložené č")
+    check(CP1250.encode("a🏠") == [0x61, 0x3F], "znak mimo kódovou stránku")
+}
+
+/// Kontrola struktury DWG: hlavička, CRC sekcí, mapa objektů a CRC každého objektu.
+func verifyDWG(_ d: [UInt8]) -> (ok: Bool, objects: Int, problem: String) {
+    func rl(_ i: Int) -> Int { Int(d[i]) | Int(d[i + 1]) << 8 | Int(d[i + 2]) << 16 | Int(d[i + 3]) << 24 }
+    func rs(_ i: Int) -> Int { Int(d[i]) | Int(d[i + 1]) << 8 }
+    guard d.count > 200, Array(d[0..<6]) == Array("AC1015".utf8) else { return (false, 0, "verze") }
+    let sections = rl(21)
+    guard sections == 6 else { return (false, 0, "počet sekcí") }
+    let crcPos = 25 + sections * 9
+    let headerCRC = DWGCRC.compute(Array(d[0..<crcPos]), seed: 0) ^ 0x8461
+    guard rs(crcPos) == Int(headerCRC) else { return (false, 0, "CRC hlavičky") }
+    var records: [Int: (Int, Int)] = [:]
+    for i in 0..<sections {
+        let r = 25 + i * 9
+        records[Int(d[r])] = (rl(r + 1), rl(r + 5))
+    }
+    // Proměnné a třídy: sentinel, velikost, data, CRC.
+    for n in [0, 1] {
+        guard let (addr, size) = records[n], addr + size <= d.count else { return (false, 0, "sekce \(n)") }
+        let dataSize = rl(addr + 16)
+        guard 16 + 4 + dataSize + 2 + 16 == size else { return (false, 0, "velikost sekce \(n)") }
+        let crc = DWGCRC.compute(Array(d[(addr + 16)..<(addr + 20 + dataSize)]), seed: 0xC0C1)
+        guard rs(addr + 20 + dataSize) == Int(crc) else { return (false, 0, "CRC sekce \(n)") }
+    }
+    // Mapa objektů
+    guard let (mapAddr, mapSize) = records[2] else { return (false, 0, "mapa") }
+    var p = mapAddr
+    var count = 0
+    while p < mapAddr + mapSize {
+        let size = Int(d[p]) << 8 | Int(d[p + 1])
+        let crc = DWGCRC.compute(Array(d[p..<(p + size)]), seed: 0xC0C1)
+        guard Int(d[p + size]) << 8 | Int(d[p + size + 1]) == Int(crc) else { return (false, count, "CRC mapy") }
+        if size == 2 { break }
+        var q = p + 2, handle = 0, address = 0
+        func mc() -> Int {
+            var value = 0, shift = 0
+            while true {
+                let b = Int(d[q]); q += 1
+                if b & 0x80 == 0 {
+                    value |= (b & 0x3F) << shift
+                    return b & 0x40 != 0 ? -value : value
+                }
+                value |= (b & 0x7F) << shift
+                shift += 7
+            }
+        }
+        while q < p + size {
+            handle += mc(); address += mc()
+            // Objekt: MS velikost + data + CRC
+            let ms = rs(address)
+            guard ms < 0x8000, address + 2 + ms + 2 <= d.count else { return (false, count, "velikost objektu \(handle)") }
+            let ocrc = DWGCRC.compute(Array(d[address..<(address + 2 + ms)]), seed: 0xC0C1)
+            guard rs(address + 2 + ms) == Int(ocrc) else { return (false, count, "CRC objektu \(handle)") }
+            count += 1
+        }
+        p += size + 2
+    }
+    return (true, count, "")
+}
+
+test("DWG export (AutoCAD 2000)") {
+    var plan = roomPlan()
+    plan.syncRoomInfos()
+    plan.roomInfos[0].name = "Kuchyň"
+    plan.openings.append(Opening(edgeID: plan.edges[0].id, kind: .door, offset: 1, width: 0.8))
+    let drawing = CADDrawingBuilder().build(plan: plan)
+    let dwg = [UInt8](DWGExporter().export(plan: plan))
+    let r = verifyDWG(dwg)
+    check(r.ok, "struktura DWG: \(r.problem)")
+    // 34 pevných objektů (handly 0x01–0x24 bez 0x04 a 0x13) + 5 hladin + prvky výkresu
+    check(r.objects == 34 + 5 + drawing.entities.count, "počet objektů \(r.objects)")
+    check(dwg[19] == 28, "kódová stránka ANSI_1250")
+    // Prázdný výkres i velký výkres (mapa objektů přes víc stránek)
+    let empty = verifyDWG([UInt8](DWGExporter().export(plan: Plan(name: "Prázdný"))))
+    check(empty.ok && empty.objects == 39, "prázdný výkres: \(empty.problem) \(empty.objects)")
+    var big = Plan(name: "Velký")
+    for i in 0..<10 {
+        for j in 0..<8 {
+            let x = Double(i) * 4, y = Double(j) * 3
+            _ = big.addPolyline([Vec2(x, y), Vec2(x + 4, y), Vec2(x + 4, y + 3), Vec2(x, y + 3)],
+                                locks: [0, .pi / 2, 0, .pi / 2], closed: true, kind: .wall, snapRadius: 0.05)
+        }
+    }
+    big.syncRoomInfos()
+    let bigDWG = [UInt8](DWGExporter().export(plan: big))
+    let bigResult = verifyDWG(bigDWG)
+    let bigCount = 39 + CADDrawingBuilder().build(plan: big).entities.count
+    check(bigResult.ok && bigResult.objects == bigCount, "velký výkres: \(bigResult.problem) \(bigResult.objects)/\(bigCount)")
 }
 
 print("\nVýsledek: \(passed) kontrol prošlo, \(failures) selhalo.")

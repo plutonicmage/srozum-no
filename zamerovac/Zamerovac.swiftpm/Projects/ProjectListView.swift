@@ -151,7 +151,8 @@ struct HelpView: View {
                 }
                 Section("Export") {
                     HelpRow(icon: "doc.richtext", title: "PDF", text: "A4 v měřítku 1:50, 1:100… s popisovým polem, na další straně výkaz místností a výpis otvorů.")
-                    HelpRow(icon: "square.on.square.dashed", title: "DXF", text: "Pro AutoCAD, ProgeCAD, ArchiCAD… v milimetrech, hladiny STENY, POMOCNE, OTVORY, KOTY, MISTNOSTI.")
+                    HelpRow(icon: "square.on.square.dashed", title: "DWG", text: "Výkres pro AutoCAD (verze 2000, otevře ho každý AutoCAD i BricsCAD, ZWCAD, ProgeCAD…). V milimetrech, hladiny STENY, POMOCNE, OTVORY, KOTY, MISTNOSTI.")
+                    HelpRow(icon: "square.on.square", title: "DXF", text: "Stejný výkres v textovém formátu pro programy, které DWG neumí (LibreCAD, ArchiCAD, starší CAD).")
                 }
             }
             .navigationTitle("Nápověda")

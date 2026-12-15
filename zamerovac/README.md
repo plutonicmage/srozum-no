@@ -3,7 +3,7 @@
 Rukou nakreslíš náčrt místnosti, aplikace z tahů udělá rovné čáry a jakmile
 změříš stěny laserovým dálkoměrem Bosch (Bluetooth), výkres se sám přepočítá
 do skutečných rozměrů. Spočítá plochy místností a vyexportuje PDF v měřítku
-a DXF pro CAD.
+DWG pro AutoCAD a DXF pro ostatní CAD programy.
 
 Podrobný plán a architektura: [PLAN.md](PLAN.md)
 
@@ -54,7 +54,7 @@ vývojářským účtem (99 USD/rok) rok – a jde ji pak rozeslat i přes TestF
 | Dveře / okno / průchod | vybrat stěnu → Přidat; laser zapisuje šířku → odsazení → výšku → parapet |
 | Kreslit bez tužky | ikona ruky v liště (pak posun/zoom dvěma prsty) |
 | Krok zpět / vpřed | šipky vlevo nahoře |
-| Export | ikona sdílení → PDF (výkres + výkaz místností a otvorů) / DXF / záloha |
+| Export | ikona sdílení → PDF (výkres + výkaz místností a otvorů) / DWG pro AutoCAD / DXF / záloha |
 
 **Měřítko:** první změřená stěna nastaví měřítko celého náčrtu. Další míry tvar
 upřesní, nezměřené stěny se dopočítají (zobrazí se s „≈“). Když si míry odporují,
@@ -83,7 +83,7 @@ délka zčervená.
 zamerovac/
 ├── PLAN.md                 plán a architektura
 ├── Zamerovac.swiftpm/      aplikace (Swift Playgrounds / Xcode)
-│   ├── Core/               logika bez UI – rozpoznání tahu, řešič, místnosti, Bosch, DXF
+│   ├── Core/               logika bez UI – rozpoznání tahu, řešič, místnosti, Bosch, DXF a DWG
 │   ├── Bluetooth/          CoreBluetooth + obrazovka měřáku
 │   ├── Editor/             kreslicí plocha, panel stěny, model editoru
 │   ├── Projects/           seznam a ukládání projektů

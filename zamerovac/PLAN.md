@@ -19,7 +19,7 @@ měřítka.
 5. Když jsou míry v rozporu (např. protilehlé stěny se liší), čára zčervená
    a ukáže rozdíl – hned víš, co přeměřit.
 6. Aplikace spočítá plochy místností (m²).
-7. Export do PDF (v měřítku 1:50 / 1:100 …) a DXF (pro CAD, v mm).
+7. Export do PDF (v měřítku 1:50 / 1:100 …), DWG pro AutoCAD a DXF (pro ostatní CAD, v mm).
 
 Funguje i obrácené pořadí: nejdřív změříš, pak klepneš na stěnu, ke které
 míra patří. Míru jde zadat i ručně.
@@ -55,7 +55,9 @@ Zamerovac.swiftpm/
 │   ├── PlanAnalysis.swift   – délky, rozpory, místnosti a plochy
 │   ├── Units.swift          – formát délek (m / cm / mm), čtení vstupu
 │   ├── BoschProtocol.swift  – dekódování paketů z měřáku
-│   └── DXFExporter.swift    – export pro CAD
+│   ├── CADDrawing.swift     – výkres pro CAD (hladiny, čáry, oblouky, texty), kódování Windows-1250
+│   ├── DXFExporter.swift    – export DXF (R12)
+│   └── DWGExporter.swift    – export DWG (AutoCAD 2000), zapsaný přímo podle specifikace ODA
 ├── Bluetooth/BoschMeter.swift – připojení k měřáku (CoreBluetooth)
 ├── Editor/                  – kreslicí plocha, panel vlastností, nástroje
 ├── Projects/                – seznam projektů, ukládání
@@ -91,7 +93,8 @@ chybu a čáry s rozporem nad 5 mm se zbarví červeně.
 | 5 | Projekty (ukládání), export PDF v měřítku a DXF, sdílení | ✅ |
 | 6 | Místnosti (číslo, název, světlá výška, objem), dveře / okna / průchody měřené laserem, výkaz místností a výpis otvorů v PDF, otvory v DXF | ✅ |
 | 7 | **Test na iPadu s tvým měřákem** – doladění protokolu a ovládání | ⏳ čeká na tebe |
-| 8 | Další nápady: tloušťka zdí, fotky k místnostem, více podlaží v jednom projektu, export do formátu pasportu (Word) | 💡 |
+| 7a | Export DWG (AutoCAD 2000) – ověřeno převodníkem ODA, knihovnou LibreDWG a auditem ezdxf | ✅ |
+| 8 | Další nápady: tloušťka zdí, fotky k místnostem, více podlaží v jednom projektu | 💡 |
 
 ### Místnosti a otvory (etapa 6)
 - **Místnosti** vznikají samy z uzavřených obrysů stěn. Jejich údaje (číslo,

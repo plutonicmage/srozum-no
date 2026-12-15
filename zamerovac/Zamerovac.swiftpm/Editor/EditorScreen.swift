@@ -146,7 +146,8 @@ struct EditorScreen: View {
 
             Menu {
                 Button { exportPDF() } label: { Label("PDF výkres", systemImage: "doc.richtext") }
-                Button { exportDXF() } label: { Label("DXF pro CAD", systemImage: "square.on.square.dashed") }
+                Button { exportDWG() } label: { Label("DWG pro AutoCAD", systemImage: "square.on.square.dashed") }
+                Button { exportDXF() } label: { Label("DXF pro jiné CAD programy", systemImage: "square.on.square") }
                 Button { exportJSON() } label: { Label("Záloha projektu (.json)", systemImage: "externaldrive") }
             } label: {
                 Image(systemName: "square.and.arrow.up")
@@ -168,6 +169,11 @@ struct EditorScreen: View {
     private func exportPDF() {
         let data = PDFExporter.export(plan: model.plan, unit: settings.unit)
         if let url = Exports.write(data, name: model.plan.name, ext: "pdf") { share = ShareItem(urls: [url]) }
+    }
+
+    private func exportDWG() {
+        let data = DWGExporter().export(plan: model.plan)
+        if let url = Exports.write(data, name: model.plan.name, ext: "dwg") { share = ShareItem(urls: [url]) }
     }
 
     private func exportDXF() {
