@@ -1,0 +1,317 @@
+import Foundation
+
+// Jednoduché testy výpočetního jádra (Core/*.swift), spustitelné bez Macu:
+//   ./Testy/spust-testy.sh
+
+var failures = 0
+var passed = 0
+
+func check(_ cond: @autoclosure () -> Bool, _ msg: String, file: String = #file, line: Int = #line) {
+    if cond() {
+        passed += 1
+    } else {
+        failures += 1
+        print("❌ \(msg)  (řádek \(line))")
+    }
+}
+
+func near(_ a: Double, _ b: Double, _ eps: Double = 1e-3) -> Bool { abs(a - b) <= eps }
+
+func test(_ name: String, _ body: () -> Void) {
+    let before = failures
+    body()
+    print(failures == before ? "✅ \(name)" : "⚠️  \(name)")
+}
+
+/// Ručně „roztřesený“ tah po vrcholech (simulace kreslení tužkou).
+func wobblyStroke(_ corners: [Vec2], stepsPerSegment: Int = 40, noise: Double = 0.02, seed: UInt64 = 42) -> [Vec2] {
+    var rng = seed
+    func rand() -> Double {
+        rng = rng &* 6364136223846793005 &+ 1442695040888963407
+        return Double((rng >> 33) % 10_000) / 10_000.0 - 0.5
+    }
+    var pts: [Vec2] = []
+    for i in 0..<(corners.count - 1) {
+        let a = corners[i], b = corners[i + 1]
+        for s in 0..<stepsPerSegment {
+            let t = Double(s) / Double(stepsPerSegment)
+            pts.append(a + (b - a) * t + Vec2(rand() * noise, rand() * noise))
+        }
+    }
+    pts.append(corners.last!)
+    return pts
+}
+
+// Měřítko obrazovky 100 px/m → tolerance rozpoznávače.
+let recognizer = StrokeRecognizer.forScreen(pixelsPerMeter: 100, snap45: true)
+
+test("Rovná čára se narovná a zamkne vodorovně") {
+    let raw = wobblyStroke([Vec2(0, 0), Vec2(4, 0.12)])
+    guard let r = recognizer.recognize(raw) else { return check(false, "nerozpoznáno") }
+    check(r.points.count == 2, "2 body, je \(r.points.count)")
+    check(!r.closed, "neuzavřená")
+    check(r.locks.count == 1 && r.locks[0] != nil && near(r.locks[0]!, 0), "zámek vodorovně")
+    check(near(r.points[0].y, r.points[1].y, 1e-9), "y shodné")
+}
+
+test("Svislá čára") {
+    let raw = wobblyStroke([Vec2(1, 0), Vec2(1.1, 3)])
+    guard let r = recognizer.recognize(raw) else { return check(false, "nerozpoznáno") }
+    check(r.points.count == 2, "2 body")
+    check(r.locks[0] != nil && near(r.locks[0]!, .pi / 2), "zámek svisle")
+    check(near(r.points[0].x, r.points[1].x, 1e-9), "x shodné")
+}
+
+test("Šikmá čára 30° zůstane volná") {
+    let end = Vec2.fromAngle(30 * .pi / 180, length: 3)
+    let raw = wobblyStroke([Vec2(0, 0), end], noise: 0.005)
+    guard let r = recognizer.recognize(raw) else { return check(false, "nerozpoznáno") }
+    check(r.points.count == 2, "2 body")
+    check(r.locks[0] == nil, "bez zámku")
+}
+
+test("Obdélník jedním tahem → 4 rohy, uzavřený, pravé úhly") {
+    let raw = wobblyStroke([Vec2(0, 0), Vec2(4, 0.1), Vec2(4.1, 3), Vec2(-0.05, 3.05), Vec2(0.05, 0.08)])
+    guard let r = recognizer.recognize(raw) else { return check(false, "nerozpoznáno") }
+    check(r.closed, "uzavřený")
+    check(r.points.count == 4, "4 rohy, je \(r.points.count)")
+    check(r.locks.allSatisfy { $0 != nil }, "všechny úseky zamčené")
+    if r.points.count == 4 {
+        for i in 0..<4 {
+            let a = r.points[i], b = r.points[(i + 1) % 4]
+            let d = b - a
+            check(near(d.x, 0, 1e-9) || near(d.y, 0, 1e-9), "úsek \(i) je vodorovný nebo svislý")
+        }
+    }
+}
+
+test("Obdélník začatý uprostřed stěny") {
+    let raw = wobblyStroke([Vec2(2, 0), Vec2(4, 0.05), Vec2(4, 3), Vec2(0, 3.1), Vec2(0.05, 0), Vec2(1.95, 0.03)])
+    guard let r = recognizer.recognize(raw) else { return check(false, "nerozpoznáno") }
+    check(r.closed, "uzavřený")
+    check(r.points.count == 4, "4 rohy, je \(r.points.count)")
+}
+
+test("Obdélník se zaoblenými rohy") {
+    // Rohy „uříznuté“ o 15 cm – jako když tužka v rohu nezastaví.
+    let c: Double = 0.15
+    let raw = wobblyStroke([Vec2(c, 0), Vec2(4 - c, 0), Vec2(4, c), Vec2(4, 3 - c), Vec2(4 - c, 3), Vec2(c, 3),
+                            Vec2(0, 3 - c), Vec2(0, c), Vec2(c, 0.02)], stepsPerSegment: 20)
+    guard let r = recognizer.recognize(raw) else { return check(false, "nerozpoznáno") }
+    check(r.closed, "uzavřený")
+    check(r.points.count == 4, "4 rohy, je \(r.points.count)")
+    if r.points.count == 4 {
+        let xs = r.points.map(\.x).sorted(), ys = r.points.map(\.y).sorted()
+        check(near(xs.first!, 0, 0.05) && near(xs.last!, 4, 0.05), "x rohů 0 a 4")
+        check(near(ys.first!, 0, 0.05) && near(ys.last!, 3, 0.05), "y rohů 0 a 3")
+    }
+}
+
+test("Tvar L (otevřený) → 3 body") {
+    let raw = wobblyStroke([Vec2(0, 0), Vec2(3, 0), Vec2(3, 2)])
+    guard let r = recognizer.recognize(raw) else { return check(false, "nerozpoznáno") }
+    check(!r.closed, "otevřený")
+    check(r.points.count == 3, "3 body, je \(r.points.count)")
+    if r.points.count == 3 {
+        check(near(r.points[1].x, r.points[2].x, 1e-9) && near(r.points[0].y, r.points[1].y, 1e-9), "pravý úhel v rohu")
+    }
+}
+
+test("Ťuknutí (krátký tah) se nerozpozná jako čára") {
+    check(recognizer.recognize([Vec2(1, 1), Vec2(1.05, 1.02)]) == nil, "tap → nil")
+}
+
+test("Přidání obdélníku do výkresu a místnost s plochou") {
+    var plan = Plan(name: "Test")
+    let pts = [Vec2(0, 0), Vec2(4, 0), Vec2(4, 3), Vec2(0, 3)]
+    let res = plan.addPolyline(pts, locks: [0, .pi / 2, 0, .pi / 2], closed: true, kind: .wall, snapRadius: 0.2)
+    check(plan.nodes.count == 4, "4 body")
+    check(plan.edges.count == 4, "4 čáry")
+    check(res.newNodeIDs.count == 4, "4 nové body")
+    let a = PlanAnalysis(plan: plan)
+    check(a.rooms.count == 1, "1 místnost, je \(a.rooms.count)")
+    if let room = a.rooms.first {
+        check(near(room.area, 12), "plocha 12 m², je \(room.area)")
+    }
+}
+
+test("Kalibrace prvním měřením a dopočet dalších stěn") {
+    var plan = Plan(name: "Test")
+    // Náčrt v „náhodném“ měřítku: 400 × 300 jednotek, skutečnost 4,00 × 3,00 m.
+    _ = plan.addPolyline([Vec2(0, 0), Vec2(8, 0), Vec2(8, 6), Vec2(0, 6)], locks: [0, .pi / 2, 0, .pi / 2],
+                         closed: true, kind: .wall, snapRadius: 0.2)
+    let e0 = plan.edges[0].id
+    guard let out = MeasurementWorkflow.assign(4.0, source: .bosch, to: e0, in: &plan) else { return check(false, "nepřiřazeno") }
+    check(out.calibrationFactor != nil && near(out.calibrationFactor!, 0.5), "faktor kalibrace 0,5")
+    let a1 = PlanAnalysis(plan: plan)
+    check(near(a1.lengths[plan.edges[1].id]!, 3.0), "druhá stěna dopočtena na 3 m (odhad)")
+
+    // Druhá stěna je ve skutečnosti 3,2 m.
+    let next = MeasurementWorkflow.nextEdge(after: e0, in: plan)
+    check(next == plan.edges[1].id, "další stěna navazuje")
+    MeasurementWorkflow.assign(3.2, source: .bosch, to: plan.edges[1].id, in: &plan)
+    let a2 = PlanAnalysis(plan: plan)
+    check(near(a2.lengths[plan.edges[0].id]!, 4.0), "první stěna drží 4 m")
+    check(near(a2.lengths[plan.edges[1].id]!, 3.2), "druhá stěna 3,2 m")
+    check(near(a2.lengths[plan.edges[3].id]!, 3.2), "protější stěna se přizpůsobila na 3,2 m")
+    check(a2.conflicts.isEmpty, "bez rozporů")
+    check(near(a2.rooms.first?.area ?? 0, 12.8), "plocha 12,8 m²")
+}
+
+test("Rozpor měření v uzavřeném obrysu se ukáže") {
+    var plan = Plan(name: "Test")
+    _ = plan.addPolyline([Vec2(0, 0), Vec2(4, 0), Vec2(4, 3), Vec2(0, 3)], locks: [0, .pi / 2, 0, .pi / 2],
+                         closed: true, kind: .wall, snapRadius: 0.2)
+    let ids = plan.edges.map(\.id)
+    MeasurementWorkflow.assign(4.00, source: .bosch, to: ids[0], in: &plan)
+    MeasurementWorkflow.assign(3.00, source: .bosch, to: ids[1], in: &plan)
+    MeasurementWorkflow.assign(4.05, source: .bosch, to: ids[2], in: &plan)
+    let a = PlanAnalysis(plan: plan)
+    check(!a.conflicts.isEmpty, "rozpor nalezen")
+}
+
+test("Konec nové čáry na stávající stěně ji rozdělí (příčka)") {
+    var plan = Plan(name: "Test")
+    _ = plan.addPolyline([Vec2(0, 0), Vec2(4, 0), Vec2(4, 3), Vec2(0, 3)], locks: [0, .pi / 2, 0, .pi / 2],
+                         closed: true, kind: .wall, snapRadius: 0.2)
+    _ = plan.addPolyline([Vec2(2.02, 0.05), Vec2(2.0, 2.95)], locks: [.pi / 2], closed: false, kind: .wall, snapRadius: 0.2)
+    check(plan.nodes.count == 6, "6 bodů, je \(plan.nodes.count)")
+    check(plan.edges.count == 7, "7 čar, je \(plan.edges.count)")
+    let a = PlanAnalysis(plan: plan)
+    check(a.rooms.count == 2, "2 místnosti, je \(a.rooms.count)")
+    check(near(a.totalArea, 12, 0.05), "celková plocha 12 m², je \(a.totalArea)")
+}
+
+test("Navázání na existující bod") {
+    var plan = Plan(name: "Test")
+    _ = plan.addPolyline([Vec2(0, 0), Vec2(4, 0)], locks: [0], closed: false, kind: .wall, snapRadius: 0.2)
+    let res = plan.addPolyline([Vec2(4.1, 0.05), Vec2(4.1, 3)], locks: [.pi / 2], closed: false, kind: .wall, snapRadius: 0.2)
+    check(plan.nodes.count == 3, "3 body")
+    check(res.newNodeIDs.count == 1, "jen 1 nový bod")
+    var p = plan
+    ConstraintSolver().solve(&p, onlyMove: res.newNodeIDs)
+    let corner = p.positions()[res.nodeIDs[0]]!
+    let top = p.positions()[res.nodeIDs[1]]!
+    check(near(corner.x, top.x, 1e-4), "nová stěna je svislá i po napojení")
+}
+
+test("Místnost tvaru L – plocha a popisek uvnitř") {
+    var plan = Plan(name: "L")
+    let pts = [Vec2(0, 0), Vec2(6, 0), Vec2(6, 2), Vec2(2, 2), Vec2(2, 5), Vec2(0, 5)]
+    _ = plan.addPolyline(pts, locks: [0, .pi / 2, 0, .pi / 2, 0, .pi / 2], closed: true, kind: .wall, snapRadius: 0.2)
+    let a = PlanAnalysis(plan: plan)
+    check(a.rooms.count == 1, "1 místnost")
+    if let r = a.rooms.first {
+        check(near(r.area, 18), "plocha 18 m², je \(r.area)")
+        check(Geometry.contains(r.polygon, r.centroid), "popisek uvnitř")
+    }
+}
+
+test("Pomocné čáry netvoří místnosti") {
+    var plan = Plan(name: "Test")
+    _ = plan.addPolyline([Vec2(0, 0), Vec2(4, 0), Vec2(4, 3), Vec2(0, 3)], locks: [nil, nil, nil, nil],
+                         closed: true, kind: .wall, snapRadius: 0.2)
+    _ = plan.addPolyline([Vec2(0, 0), Vec2(4, 3)], locks: [nil], closed: false, kind: .aux, snapRadius: 0.2)
+    let a = PlanAnalysis(plan: plan)
+    check(a.rooms.count == 1, "pořád 1 místnost")
+}
+
+test("Sloučení bodů") {
+    var plan = Plan(name: "Test")
+    _ = plan.addPolyline([Vec2(0, 0), Vec2(4, 0), Vec2(4, 3)], locks: [0, .pi / 2], closed: false, kind: .wall, snapRadius: 0.2)
+    _ = plan.addPolyline([Vec2(0, 3.5), Vec2(0, 0.6)], locks: [.pi / 2], closed: false, kind: .wall, snapRadius: 0.2)
+    let first = plan.nodes[0].id
+    let loose = plan.nodes.last!.id
+    plan.mergeNode(loose, into: first)
+    check(plan.nodes.count == 4, "4 body")
+    check(plan.edges.count == 3, "3 čáry")
+}
+
+test("Jednotky a čtení vstupu") {
+    check(Units.format(3.857, unit: .m) == "3,857 m", "m: \(Units.format(3.857, unit: .m))")
+    check(Units.format(3.857, unit: .cm) == "385,7 cm", "cm")
+    check(Units.format(3.857, unit: .mm) == "3857 mm", "mm")
+    check(Units.formatArea(12.3456) == "12,35 m²", "plocha")
+    check(near(Units.parse("3,857", unit: .m) ?? 0, 3.857, 1e-9), "parse m")
+    check(near(Units.parse("385,7", unit: .cm) ?? 0, 3.857, 1e-9), "parse cm")
+    check(near(Units.parse("3857 mm", unit: .m) ?? 0, 3.857, 1e-9), "parse s jednotkou")
+    check(near(Units.parse("2.5m", unit: .mm) ?? 0, 2.5, 1e-9), "parse m s tečkou")
+    check(Units.parse("abc", unit: .m) == nil, "nesmysl → nil")
+    check(Units.parse("-3", unit: .m) == nil, "záporné → nil")
+}
+
+test("Bosch: dekódování paketu s měřením") {
+    // Paket zachycený u GLM 120 C, displej ukazoval 0,305 m.
+    let pkt: [UInt8] = [0xC0, 0x55, 0x10, 0x06, 0x00, 0x00, 0x00, 0x2C, 0x43, 0x9C, 0x3E, 0, 0, 0, 0, 0, 0, 0, 0, 0x36]
+    if case .distance(let d) = BoschProtocol.parse(pkt) {
+        check(near(d, 0.3052, 1e-4), "0,305 m, je \(d)")
+    } else {
+        check(false, "měla být vzdálenost")
+    }
+    var notReady = pkt
+    notReady[3] = 0x02
+    check(BoschProtocol.parse(notReady) == .notReady, "laser se zapíná → notReady")
+    check(BoschProtocol.parse([0x00, 0x00, 0x82]) == .unknown, "jiný paket → unknown")
+    // 4,000 m = 0x40800000
+    let four: [UInt8] = [0xC0, 0x55, 0x10, 0x06, 0, 0, 0, 0x00, 0x00, 0x80, 0x40, 0]
+    check(BoschProtocol.parse(four) == .distance(4.0), "4,000 m")
+    check(BoschProtocol.hex([0xC0, 0x55, 0x0A]) == "C0 55 0A", "hex")
+    check(BoschProtocol.looksLikeBosch(name: "GLM 50-27 CG"), "jméno GLM")
+    check(!BoschProtocol.looksLikeBosch(name: "AirPods"), "AirPods ne")
+}
+
+test("DXF export") {
+    var plan = Plan(name: "Test")
+    _ = plan.addPolyline([Vec2(0, 0), Vec2(4, 0), Vec2(4, 3), Vec2(0, 3)], locks: [0, .pi / 2, 0, .pi / 2],
+                         closed: true, kind: .wall, snapRadius: 0.2)
+    MeasurementWorkflow.assign(4.0, source: .manual, to: plan.edges[0].id, in: &plan)
+    let dxf = DXFExporter().export(plan: plan)
+    check(dxf.hasPrefix("0\r\nSECTION"), "začátek")
+    check(dxf.hasSuffix("0\r\nEOF\r\n"), "konec")
+    check(dxf.components(separatedBy: "\r\nLINE\r\n").count - 1 == 4, "4 čáry")
+    check(dxf.contains("\r\n4000\r\n"), "kóta 4000 mm")
+    check(dxf.contains("12,00 m2"), "plocha místnosti")
+    // Párový formát: sudé řádky musí být celočíselné kódy.
+    let lines = dxf.components(separatedBy: "\r\n").dropLast()
+    check(lines.count % 2 == 0, "sudý počet řádků")
+    var codesOK = true
+    for (i, l) in lines.enumerated() where i % 2 == 0 && Int(l) == nil { codesOK = false }
+    check(codesOK, "kódy skupin jsou čísla")
+}
+
+test("Uložení a načtení projektu (JSON)") {
+    var plan = Plan(name: "Byt 2+1")
+    _ = plan.addPolyline([Vec2(0, 0), Vec2(4, 0), Vec2(4, 3)], locks: [0, .pi / 2], closed: false, kind: .wall, snapRadius: 0.2)
+    plan.edges[0].measured = 4
+    plan.edges[0].source = .bosch
+    let enc = JSONEncoder()
+    enc.dateEncodingStrategy = .iso8601
+    let dec = JSONDecoder()
+    dec.dateDecodingStrategy = .iso8601
+    do {
+        let data = try enc.encode(plan)
+        let back = try dec.decode(Plan.self, from: data)
+        check(back.nodes == plan.nodes && back.edges == plan.edges && back.name == plan.name, "shodné po načtení")
+    } catch {
+        check(false, "chyba: \(error)")
+    }
+}
+
+test("Výkon řešiče: 60 místností") {
+    var plan = Plan(name: "Velký")
+    for i in 0..<60 {
+        let ox = Double(i % 10) * 5, oy = Double(i / 10) * 5
+        _ = plan.addPolyline([Vec2(ox, oy), Vec2(ox + 4, oy), Vec2(ox + 4, oy + 3), Vec2(ox, oy + 3)],
+                             locks: [0, .pi / 2, 0, .pi / 2], closed: true, kind: .wall, snapRadius: 0.05)
+    }
+    for e in plan.edges.indices where e % 2 == 0 { plan.edges[e].measured = 4.1 }
+    let start = Date()
+    let rep = ConstraintSolver().solve(&plan, fixed: [plan.nodes[0].id])
+    let ms = Date().timeIntervalSince(start) * 1000
+    print("   řešič: \(rep.iterations) iterací, \(String(format: "%.1f", ms)) ms, chyba \(rep.maxLengthError)")
+    check(rep.converged, "konvergoval")
+    check(ms < 500, "rychlost < 500 ms")
+}
+
+print("\nVýsledek: \(passed) kontrol prošlo, \(failures) selhalo.")
+exit(failures == 0 ? 0 : 1)
