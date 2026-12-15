@@ -2,7 +2,7 @@
 
 Rukou nakreslíš náčrt místnosti, aplikace z tahů udělá rovné čáry a jakmile
 změříš stěny laserovým dálkoměrem Bosch (Bluetooth), výkres se sám přepočítá
-do skutečných rozměrů. Spočítá plochy místností a vyexportuje PDF v měřítku
+do skutečných rozměrů. Spočítá plochy místností a vyexportuje PDF v měřítku,
 DWG pro AutoCAD a DXF pro ostatní CAD programy.
 
 Podrobný plán a architektura: [PLAN.md](PLAN.md)
@@ -10,6 +10,9 @@ Podrobný plán a architektura: [PLAN.md](PLAN.md)
 ---
 
 ## Instalace na iPad (bez Macu)
+
+Podrobný návod krok za krokem včetně prvního testu a řešení potíží:
+**[NAVOD-INSTALACE.md](NAVOD-INSTALACE.md)**. Ve zkratce:
 
 Potřebuješ iPad s iPadOS 17 nebo novějším (základní iPad z roku 2025 je v pořádku)
 a aplikaci **Swift Playgrounds** (zdarma v App Store, od Apple).
