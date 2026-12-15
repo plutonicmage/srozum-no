@@ -43,6 +43,91 @@ struct PlanEdge: Codable, Identifiable, Equatable {
     func touches(_ node: UUID) -> Bool { a == node || b == node }
 }
 
+/// Druh otvoru ve stěně.
+enum OpeningKind: String, Codable, CaseIterable, Identifiable {
+    case door
+    case window
+    case passage
+
+    var id: String { rawValue }
+
+    var title: String {
+        switch self {
+        case .door: return "Dveře"
+        case .window: return "Okno"
+        case .passage: return "Průchod"
+        }
+    }
+
+    var defaultWidth: Double {
+        switch self {
+        case .door: return 0.8
+        case .window: return 1.2
+        case .passage: return 0.9
+        }
+    }
+
+    var defaultHeight: Double? {
+        switch self {
+        case .door: return 1.97
+        case .window: return 1.5
+        case .passage: return 1.97
+        }
+    }
+
+    var defaultSill: Double? { self == .window ? 0.9 : nil }
+}
+
+/// Otvor (dveře, okno, průchod) ve stěně. Rozměry v metrech.
+struct Opening: Codable, Identifiable, Equatable {
+    var id: UUID
+    var edgeID: UUID
+    var kind: OpeningKind
+    /// Vzdálenost otvoru od rohu stěny (od bodu a, nebo od bodu b když `fromEnd`).
+    var offset: Double
+    var fromEnd: Bool
+    var width: Double
+    var height: Double?
+    /// Výška parapetu (okna).
+    var sill: Double?
+    /// Dveře: 0–3 = kombinace strany závěsu a směru otevírání.
+    var swing: Int
+    /// Které hodnoty jsou skutečně změřené (ne výchozí odhad).
+    var measured: Set<String>
+
+    init(id: UUID = UUID(), edgeID: UUID, kind: OpeningKind, offset: Double, width: Double) {
+        self.id = id
+        self.edgeID = edgeID
+        self.kind = kind
+        self.offset = offset
+        self.fromEnd = false
+        self.width = width
+        self.height = kind.defaultHeight
+        self.sill = kind.defaultSill
+        self.swing = 0
+        self.measured = []
+    }
+
+    /// Začátek otvoru měřený od bodu a stěny, oříznutý do délky stěny.
+    func startFromA(edgeLength len: Double) -> Double {
+        let w = min(width, len)
+        let s = fromEnd ? len - offset - w : offset
+        return min(max(s, 0), max(len - w, 0))
+    }
+}
+
+/// Údaje o místnosti zadané uživatelem. Místnost samotná vzniká z obrysu stěn;
+/// údaje se k ní váží bodem `anchor` (leží uvnitř) a seznamem bodů obrysu.
+struct RoomInfo: Codable, Identifiable, Equatable {
+    var id: UUID
+    var number: String
+    var name: String
+    /// Světlá výška (m).
+    var height: Double?
+    var anchor: Vec2
+    var nodeIDs: [UUID]
+}
+
 /// Celý výkres jednoho projektu. Souřadnice jsou v metrech.
 struct Plan: Codable, Equatable, Identifiable {
     var id: UUID
@@ -51,6 +136,8 @@ struct Plan: Codable, Equatable, Identifiable {
     var modified: Date
     var nodes: [PlanNode]
     var edges: [PlanEdge]
+    var openings: [Opening]
+    var roomInfos: [RoomInfo]
     var note: String
     var formatVersion: Int
 
@@ -61,8 +148,29 @@ struct Plan: Codable, Equatable, Identifiable {
         self.modified = Date()
         self.nodes = []
         self.edges = []
+        self.openings = []
+        self.roomInfos = []
         self.note = ""
-        self.formatVersion = 1
+        self.formatVersion = 2
+    }
+
+    enum CodingKeys: String, CodingKey {
+        case id, name, created, modified, nodes, edges, openings, roomInfos, note, formatVersion
+    }
+
+    /// Načtení i starších souborů (bez otvorů a údajů o místnostech).
+    init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        id = try c.decode(UUID.self, forKey: .id)
+        name = try c.decode(String.self, forKey: .name)
+        created = try c.decodeIfPresent(Date.self, forKey: .created) ?? Date()
+        modified = try c.decodeIfPresent(Date.self, forKey: .modified) ?? Date()
+        nodes = try c.decodeIfPresent([PlanNode].self, forKey: .nodes) ?? []
+        edges = try c.decodeIfPresent([PlanEdge].self, forKey: .edges) ?? []
+        openings = try c.decodeIfPresent([Opening].self, forKey: .openings) ?? []
+        roomInfos = try c.decodeIfPresent([RoomInfo].self, forKey: .roomInfos) ?? []
+        note = try c.decodeIfPresent(String.self, forKey: .note) ?? ""
+        formatVersion = try c.decodeIfPresent(Int.self, forKey: .formatVersion) ?? 1
     }
 
     // MARK: - Dotazy
@@ -159,6 +267,21 @@ struct Plan: Codable, Equatable, Identifiable {
         let e2 = PlanEdge(a: n, b: e.b, kind: e.kind, lockAngle: e.lockAngle)
         edges.remove(at: i)
         edges.insert(contentsOf: [e1, e2], at: i)
+        // Otvory přejdou na tu polovinu, ve které leží jejich střed.
+        let len = a.distance(to: b)
+        let split = len * t
+        for k in openings.indices where openings[k].edgeID == e.id {
+            let start = openings[k].startFromA(edgeLength: len)
+            let center = start + openings[k].width / 2
+            openings[k].fromEnd = false
+            if center < split {
+                openings[k].edgeID = e1.id
+                openings[k].offset = start
+            } else {
+                openings[k].edgeID = e2.id
+                openings[k].offset = start - split
+            }
+        }
         return n
     }
 
@@ -216,13 +339,33 @@ struct Plan: Codable, Equatable, Identifiable {
         removeOrphanNodes()
     }
 
+    /// Odstraní body bez čar a otvory, jejichž stěna zmizela.
     mutating func removeOrphanNodes() {
         var used = Set<UUID>()
+        var edgeIDs = Set<UUID>()
         for e in edges {
             used.insert(e.a)
             used.insert(e.b)
+            edgeIDs.insert(e.id)
         }
         nodes.removeAll { !used.contains($0.id) }
+        openings.removeAll { !edgeIDs.contains($0.edgeID) }
+    }
+
+    func opening(_ id: UUID) -> Opening? {
+        openings.first(where: { $0.id == id })
+    }
+
+    func openingIndex(_ id: UUID) -> Int? {
+        openings.firstIndex(where: { $0.id == id })
+    }
+
+    func roomInfo(_ id: UUID) -> RoomInfo? {
+        roomInfos.first(where: { $0.id == id })
+    }
+
+    func roomInfoIndex(_ id: UUID) -> Int? {
+        roomInfos.firstIndex(where: { $0.id == id })
     }
 
     /// Sloučí bod `from` do bodu `into` (např. po přetažení bodu na jiný).
@@ -254,6 +397,9 @@ struct Plan: Codable, Equatable, Identifiable {
     mutating func scale(by f: Double, about c: Vec2) {
         for i in nodes.indices {
             nodes[i].p = c + (nodes[i].p - c) * f
+        }
+        for i in roomInfos.indices {
+            roomInfos[i].anchor = c + (roomInfos[i].anchor - c) * f
         }
     }
 }

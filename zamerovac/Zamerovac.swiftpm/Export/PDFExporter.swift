@@ -110,7 +110,144 @@ enum PDFExporter {
                 NSAttributedString(string: "\(Int(barMeters)) m", attributes: [.font: small, .foregroundColor: UIColor.black])
                     .draw(at: CGPoint(x: x0 + px + 4, y: y0 - 7))
             }
+
+            // Další strana: výkaz místností a výpis otvorů
+            if !analysis.rooms.isEmpty || !plan.openings.isEmpty {
+                var y = margin
+                let bottom = pageSize.height - margin
+                func newPage() {
+                    context.beginPage()
+                }
+                newPage()
+                NSAttributedString(string: plan.name, attributes: [.font: titleFont, .foregroundColor: UIColor.black])
+                    .draw(at: CGPoint(x: margin, y: y))
+                y += 28
+
+                let u = unit.title
+                if !analysis.rooms.isEmpty {
+                    let rooms = analysis.rooms.sorted { a, b in
+                        let na = a.info?.number ?? "", nb = b.info?.number ?? ""
+                        if let ia = Int(na), let ib = Int(nb) { return ia < ib }
+                        return na.localizedStandardCompare(nb) == .orderedAscending
+                    }
+                    var rows: [[String]] = []
+                    for r in rooms {
+                        rows.append([
+                            r.info?.number ?? "",
+                            r.info?.name ?? "",
+                            Units.number(r.area, decimals: 2),
+                            Units.number(r.perimeter, decimals: 2),
+                            r.info?.height.map { Units.format($0, unit: unit, withUnit: false) } ?? "",
+                            r.volume.map { Units.number($0, decimals: 2) } ?? ""
+                        ])
+                    }
+                    let totalVolume = rooms.compactMap { $0.volume }.reduce(0, +)
+                    let footer = ["", "Celkem", Units.number(analysis.totalArea, decimals: 2), "", "",
+                                  totalVolume > 0 ? Units.number(totalVolume, decimals: 2) : ""]
+                    y = drawTable(title: "Výkaz místností",
+                                  headers: ["Č.", "Název", "Plocha [m²]", "Obvod [m]", "Sv. výška [\(u)]", "Objem [m³]"],
+                                  widths: [50, 250, 100, 90, 100, 96],
+                                  rightAligned: [2, 3, 4, 5], rows: rows, footer: footer,
+                                  x: margin, y: y, top: margin, bottom: bottom, newPage: newPage, ctx: ctx)
+                    y += 24
+                }
+
+                if !plan.openings.isEmpty {
+                    var rows: [[String]] = []
+                    for (i, op) in plan.openings.enumerated() {
+                        var where_ = ""
+                        if let g = analysis.openings[op.id] {
+                            let sides = [g.center + g.normal * 0.15, g.center - g.normal * 0.15].map { p -> String in
+                                guard let r = analysis.room(containing: p) else { return "venku" }
+                                let t = r.title
+                                return t.isEmpty ? "místnost" : t
+                            }
+                            where_ = sides.joined(separator: " / ")
+                        }
+                        let missing = OpeningField.fields(for: op.kind).filter { !op.measured.contains($0.rawValue) }
+                        rows.append([
+                            String(i + 1),
+                            op.kind.title,
+                            where_,
+                            Units.format(op.width, unit: unit, withUnit: false),
+                            op.height.map { Units.format($0, unit: unit, withUnit: false) } ?? "",
+                            op.kind == .window ? (op.sill.map { Units.format($0, unit: unit, withUnit: false) } ?? "") : "",
+                            missing.isEmpty ? "ano" : "odhad"
+                        ])
+                    }
+                    _ = drawTable(title: "Výpis otvorů",
+                                  headers: ["Č.", "Druh", "Mezi místnostmi", "Šířka [\(u)]", "Výška [\(u)]", "Parapet [\(u)]", "Změřeno"],
+                                  widths: [40, 70, 266, 80, 80, 80, 70],
+                                  rightAligned: [3, 4, 5], rows: rows, footer: nil,
+                                  x: margin, y: y, top: margin, bottom: bottom, newPage: newPage, ctx: ctx)
+                }
+            }
         }
+    }
+
+    /// Jednoduchá tabulka; při nedostatku místa pokračuje na další straně.
+    private static func drawTable(title: String, headers: [String], widths: [CGFloat], rightAligned: Set<Int>,
+                                  rows: [[String]], footer: [String]?, x: CGFloat, y startY: CGFloat,
+                                  top: CGFloat, bottom: CGFloat, newPage: () -> Void, ctx: CGContext) -> CGFloat {
+        let rowH: CGFloat = 15
+        let font = UIFont.systemFont(ofSize: 8.5)
+        let bold = UIFont.systemFont(ofSize: 8.5, weight: .bold)
+        let titleFont = UIFont.systemFont(ofSize: 11, weight: .bold)
+        let total = widths.reduce(0, +)
+        var y = startY
+
+        func cells(_ values: [String], font: UIFont, at yy: CGFloat) {
+            var cx = x
+            for (i, v) in values.enumerated() where i < widths.count {
+                let para = NSMutableParagraphStyle()
+                para.alignment = rightAligned.contains(i) ? .right : .left
+                para.lineBreakMode = .byTruncatingTail
+                NSAttributedString(string: v, attributes: [.font: font, .foregroundColor: UIColor.black, .paragraphStyle: para])
+                    .draw(in: CGRect(x: cx + 4, y: yy + 3, width: widths[i] - 8, height: rowH - 3))
+                cx += widths[i]
+            }
+        }
+        func rule(_ yy: CGFloat, width: CGFloat) {
+            ctx.setStrokeColor(UIColor.black.cgColor)
+            ctx.setLineWidth(width)
+            ctx.move(to: CGPoint(x: x, y: yy))
+            ctx.addLine(to: CGPoint(x: x + total, y: yy))
+            ctx.strokePath()
+        }
+        func header() {
+            cells(headers, font: bold, at: y)
+            y += rowH
+            rule(y, width: 0.8)
+        }
+
+        if y + rowH * 4 > bottom {
+            newPage()
+            y = top
+        }
+        NSAttributedString(string: title, attributes: [.font: titleFont, .foregroundColor: UIColor.black])
+            .draw(at: CGPoint(x: x, y: y))
+        y += 20
+        header()
+        for r in rows {
+            if y + rowH > bottom {
+                newPage()
+                y = top
+                header()
+            }
+            cells(r, font: font, at: y)
+            y += rowH
+            rule(y, width: 0.2)
+        }
+        if let footer {
+            if y + rowH > bottom {
+                newPage()
+                y = top
+            }
+            cells(footer, font: bold, at: y)
+            y += rowH
+            rule(y, width: 0.8)
+        }
+        return y
     }
 }
 

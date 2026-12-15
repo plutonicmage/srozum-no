@@ -313,5 +313,131 @@ test("Výkon řešiče: 60 místností") {
     check(ms < 500, "rychlost < 500 ms")
 }
 
+test("Starší soubor bez otvorů a místností se načte") {
+    let json = """
+    {"id":"6F9619FF-8B86-D011-B42D-00C04FC964FF","name":"Starý","created":"2026-12-01T10:00:00Z",
+     "modified":"2026-12-01T10:00:00Z","nodes":[],"edges":[],"note":"","formatVersion":1}
+    """
+    let dec = JSONDecoder()
+    dec.dateDecodingStrategy = .iso8601
+    do {
+        let p = try dec.decode(Plan.self, from: Data(json.utf8))
+        check(p.name == "Starý" && p.openings.isEmpty && p.roomInfos.isEmpty, "načteno")
+    } catch {
+        check(false, "chyba: \(error)")
+    }
+}
+
+func roomPlan() -> Plan {
+    var plan = Plan(name: "Místnost")
+    _ = plan.addPolyline([Vec2(0, 0), Vec2(6, 0), Vec2(6, 4), Vec2(0, 4)], locks: [0, .pi / 2, 0, .pi / 2],
+                         closed: true, kind: .wall, snapRadius: 0.2)
+    return plan
+}
+
+test("Otvor: poloha od začátku i od konce stěny") {
+    let e = PlanEdge(a: UUID(), b: UUID(), kind: .wall)
+    var o = Opening(edgeID: e.id, kind: .window, offset: 1.0, width: 1.2)
+    check(near(o.startFromA(edgeLength: 6), 1.0), "od začátku")
+    o.fromEnd = true
+    check(near(o.startFromA(edgeLength: 6), 3.8), "od konce: 6 − 1 − 1,2 = 3,8")
+    o.offset = 10
+    check(near(o.startFromA(edgeLength: 6), 0), "oříznuto do stěny")
+    check(o.height == 1.5 && o.sill == 0.9, "výchozí výška a parapet okna")
+}
+
+test("Otvor přejde při rozdělení stěny na správnou polovinu") {
+    var plan = roomPlan()
+    let wall = plan.edges[0].id
+    plan.openings.append(Opening(edgeID: wall, kind: .door, offset: 4.0, width: 0.8))
+    _ = plan.addPolyline([Vec2(3, 0.05), Vec2(3, 4)], locks: [.pi / 2], closed: false, kind: .wall, snapRadius: 0.2)
+    guard let o = plan.openings.first else { return check(false, "otvor zmizel") }
+    check(o.edgeID != wall, "přeřazen na novou stěnu")
+    check(near(o.offset, 1.0, 1e-6), "odsazení přepočteno na 1,0 m, je \(o.offset)")
+    let a = PlanAnalysis(plan: plan)
+    if let g = a.openings[o.id] {
+        check(near(g.p1.x, 4.0, 1e-6) && near(g.p2.x, 4.8, 1e-6), "poloha zachována")
+    } else {
+        check(false, "geometrie otvoru")
+    }
+}
+
+test("Smazání stěny smaže její otvory") {
+    var plan = roomPlan()
+    let wall = plan.edges[0].id
+    plan.openings.append(Opening(edgeID: wall, kind: .window, offset: 1, width: 1.2))
+    plan.deleteEdge(wall)
+    check(plan.openings.isEmpty, "otvor smazán")
+}
+
+test("Dveře: závěs a otevírání") {
+    let g = OpeningGeometry(p1: Vec2(1, 0), p2: Vec2(1.8, 0), direction: Vec2(1, 0), normal: Vec2(0, 1), width: 0.8)
+    let d0 = g.door(swing: 0)
+    check(d0.hinge == Vec2(1, 0) && near(d0.openEnd.y, 0.8), "swing 0")
+    let d3 = g.door(swing: 3)
+    check(d3.hinge == Vec2(1.8, 0) && near(d3.openEnd.y, -0.8), "swing 3")
+}
+
+test("Místnosti: číslování a zachování názvu po přidání příčky") {
+    var plan = roomPlan()
+    plan.syncRoomInfos()
+    check(plan.roomInfos.count == 1 && plan.roomInfos[0].number == "1", "první místnost má číslo 1")
+    plan.roomInfos[0].name = "Obývací pokoj"
+    plan.roomInfos[0].height = 2.6
+    plan.roomInfos[0].anchor = Vec2(1, 2) // kotva v levé části
+    _ = plan.addPolyline([Vec2(4, 0.05), Vec2(4, 3.95)], locks: [.pi / 2], closed: false, kind: .wall, snapRadius: 0.2)
+    plan.syncRoomInfos()
+    let a = PlanAnalysis(plan: plan)
+    check(a.rooms.count == 2, "2 místnosti")
+    let left = a.room(containing: Vec2(1, 2))
+    let right = a.room(containing: Vec2(5, 2))
+    check(left?.info?.name == "Obývací pokoj", "levá si nechala název")
+    check(right?.info?.number == "2", "pravá dostala číslo 2, má \(right?.info?.number ?? "nic")")
+    check(near(left?.volume ?? 0, 16 * 2.6), "objem levé 41,6 m³")
+    check(near(left?.perimeter ?? 0, 16), "obvod levé 16 m")
+    // Opakovaná synchronizace nic nemění.
+    var again = plan
+    check(again.syncRoomInfos() == false, "synchronizace je stabilní")
+}
+
+test("Místnost: zaniklá bez údajů se smaže, pojmenovaná zůstane") {
+    var plan = roomPlan()
+    plan.syncRoomInfos()
+    plan.deleteEdge(plan.edges[0].id)
+    plan.syncRoomInfos()
+    check(plan.roomInfos.isEmpty, "prázdný údaj smazán")
+    var named = roomPlan()
+    named.syncRoomInfos()
+    named.roomInfos[0].name = "Kuchyň"
+    let removed = named.edges[0]
+    named.deleteEdge(removed.id)
+    named.syncRoomInfos()
+    check(named.roomInfos.count == 1, "pojmenovaný údaj zůstal")
+    // Stěna se vrátí → místnost dostane zpět název.
+    _ = named.addPolyline([Vec2(0, 0), Vec2(6, 0)], locks: [0], closed: false, kind: .wall, snapRadius: 0.2)
+    named.syncRoomInfos()
+    check(PlanAnalysis(plan: named).rooms.first?.info?.name == "Kuchyň", "název se vrátil")
+}
+
+test("DXF s otvory a místnostmi") {
+    var plan = roomPlan()
+    plan.syncRoomInfos()
+    plan.roomInfos[0].name = "Kuchyň"
+    plan.openings.append(Opening(edgeID: plan.edges[0].id, kind: .door, offset: 1, width: 0.8))
+    plan.openings.append(Opening(edgeID: plan.edges[1].id, kind: .window, offset: 1, width: 1.2))
+    let dxf = DXFExporter().export(plan: plan)
+    check(dxf.contains("\r\nARC\r\n"), "oblouk dveří")
+    check(dxf.contains("\r\nOTVORY\r\n"), "hladina otvorů")
+    check(dxf.contains("1 Kuchyň"), "název místnosti")
+    check(dxf.contains("800/1970"), "popis dveří")
+    // Stěna s dveřmi je rozdělená na 2 úseky: 4 stěny + 2 navíc = 6 úseček na hladině STENY.
+    let wallLines = dxf.components(separatedBy: "\r\nLINE\r\n8\r\nSTENY\r\n").count - 1
+    check(wallLines == 6, "stěny přerušené otvory, úseček \(wallLines)")
+    check(dxf.contains("ANSI_1250"), "kódová stránka")
+    let data = DXFExporter().exportData(plan: plan)
+    // Na Linuxu chybí kódování Windows-1250 (použije se UTF-8); na iPadu je k dispozici.
+    check(data.count > 100, "data DXF")
+}
+
 print("\nVýsledek: \(passed) kontrol prošlo, \(failures) selhalo.")
 exit(failures == 0 ? 0 : 1)

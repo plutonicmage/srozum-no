@@ -99,7 +99,7 @@ final class PlanCanvasView: UIView, UIGestureRecognizerDelegate {
         guard let ctx = UIGraphicsGetCurrentContext() else { return }
         var options = PlanRenderer.Options()
         options.showGrid = model.settings.showGrid
-        options.selectedEdge = model.selectedEdge
+        options.selection = model.selection
         let renderer = PlanRenderer(plan: model.plan, analysis: model.analysis, unit: model.settings.unit)
         renderer.draw(in: ctx, bounds: bounds, viewport: model.viewport, options: options)
     }

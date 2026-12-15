@@ -89,8 +89,20 @@ chybu a čáry s rozporem nad 5 mm se zbarví červeně.
 | 3 | Bluetooth Bosch: hledání, připojení, příjem měření, log | ✅ |
 | 4 | Editor: kreslení tužkou, posun/zoom prsty, výběr, panel stěny, zpět/vpřed, guma | ✅ |
 | 5 | Projekty (ukládání), export PDF v měřítku a DXF, sdílení | ✅ |
-| 6 | **Test na iPadu s tvým měřákem** – doladění protokolu a ovládání | ⏳ čeká na tebe |
-| 7 | Další nápady: tloušťka zdí, okna a dveře, názvy místností, výšky, fotky, více podlaží, export do formátu pasportu | 💡 |
+| 6 | Místnosti (číslo, název, světlá výška, objem), dveře / okna / průchody měřené laserem, výkaz místností a výpis otvorů v PDF, otvory v DXF | ✅ |
+| 7 | **Test na iPadu s tvým měřákem** – doladění protokolu a ovládání | ⏳ čeká na tebe |
+| 8 | Další nápady: tloušťka zdí, fotky k místnostem, více podlaží v jednom projektu, export do formátu pasportu (Word) | 💡 |
+
+### Místnosti a otvory (etapa 6)
+- **Místnosti** vznikají samy z uzavřených obrysů stěn. Jejich údaje (číslo,
+  název, světlá výška) jsou uložené zvlášť a k místnosti se váží bodem uvnitř
+  a body obrysu – když dokreslíš příčku, název zůstane té části, kde byl,
+  a druhá část dostane nové číslo.
+- **Otvory** (dveře, okno, průchod) leží na stěně: šířka, odsazení od rohu
+  (od začátku nebo od konce stěny), výška a u oken parapet. Při rozdělení
+  stěny se otvor přesune na správnou polovinu.
+- **Laser zapisuje podle výběru:** stěna → délka; otvor → postupně šířka,
+  odsazení, výška, parapet; místnost → světlá výška.
 
 ## 5. Rizika a otevřené otázky
 - **Model měřáku** – potřebuju vědět přesný typ (štítek na zadní straně),

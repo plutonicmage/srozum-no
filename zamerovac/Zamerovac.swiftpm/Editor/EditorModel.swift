@@ -43,6 +43,45 @@ enum LockOption: String, Hashable, CaseIterable {
     }
 }
 
+/// Co je vybrané v editoru.
+enum Selection: Equatable {
+    case edge(UUID)
+    case opening(UUID)
+    case room(UUID)
+}
+
+/// Který rozměr otvoru se právě měří / zadává.
+enum OpeningField: String, CaseIterable, Identifiable {
+    case width
+    case offset
+    case height
+    case sill
+
+    var id: String { rawValue }
+
+    var title: String {
+        switch self {
+        case .width: return "Šířka"
+        case .offset: return "Od rohu"
+        case .height: return "Výška"
+        case .sill: return "Parapet"
+        }
+    }
+
+    static func fields(for kind: OpeningKind) -> [OpeningField] {
+        kind == .window ? [.width, .offset, .height, .sill] : [.width, .offset, .height]
+    }
+
+    func value(in o: Opening) -> Double? {
+        switch self {
+        case .width: return o.width
+        case .offset: return o.offset
+        case .height: return o.height
+        case .sill: return o.sill
+        }
+    }
+}
+
 /// Převod mezi světovými souřadnicemi (metry) a obrazovkou (body).
 struct Viewport {
     /// Bodů na metr.
@@ -63,7 +102,9 @@ struct Viewport {
 final class EditorModel: ObservableObject {
     @Published private(set) var plan: Plan
     @Published private(set) var analysis: PlanAnalysis
-    @Published var selectedEdge: UUID?
+    @Published var selection: Selection?
+    /// Který rozměr vybraného otvoru přijme další měření.
+    @Published var openingField: OpeningField = .width
     @Published var tool: DrawTool = .wall
     /// Míra z měřáku, která čeká na přiřazení (nebyla vybraná žádná stěna).
     @Published var pendingMeasurement: Double?
@@ -96,6 +137,24 @@ final class EditorModel: ObservableObject {
         self.settings = settings
     }
 
+    var selectedEdge: UUID? {
+        get {
+            if case .edge(let id) = selection { return id }
+            return nil
+        }
+        set { selection = newValue.map { .edge($0) } }
+    }
+
+    var selectedOpening: UUID? {
+        if case .opening(let id) = selection { return id }
+        return nil
+    }
+
+    var selectedRoom: UUID? {
+        if case .room(let id) = selection { return id }
+        return nil
+    }
+
     // MARK: - Zpět / vpřed
 
     private func commit(_ newPlan: Plan, undoFrom previous: Plan? = nil) {
@@ -106,12 +165,19 @@ final class EditorModel: ObservableObject {
     }
 
     private func apply(_ newPlan: Plan, save: Bool = true) {
-        plan = newPlan
-        analysis = PlanAnalysis(plan: newPlan)
-        if let s = selectedEdge, newPlan.edge(s) == nil { selectedEdge = nil }
+        var p = newPlan
+        p.syncRoomInfos()
+        plan = p
+        analysis = PlanAnalysis(plan: p)
+        switch selection {
+        case .edge(let id): if p.edge(id) == nil { selection = nil }
+        case .opening(let id): if p.opening(id) == nil { selection = nil }
+        case .room(let id): if analysis.room(withInfo: id) == nil { selection = nil }
+        case nil: break
+        }
         canUndo = !undoStack.isEmpty
         canRedo = !redoStack.isEmpty
-        if save { store.save(newPlan) }
+        if save { store.save(p) }
     }
 
     func undo() {
@@ -151,6 +217,21 @@ final class EditorModel: ObservableObject {
     func hitEdge(at screen: CGPoint) -> UUID? {
         let w = viewport.world(screen)
         return plan.nearestEdge(to: w, within: hitRadiusPoints / viewport.scale)?.id
+    }
+
+    func hitOpening(at screen: CGPoint) -> UUID? {
+        let w = viewport.world(screen)
+        let r = hitRadiusPoints / viewport.scale
+        var best: (UUID, Double)?
+        for (id, g) in analysis.openings {
+            let d = Geometry.distanceToSegment(w, g.p1, g.p2).distance
+            if d <= r, d < (best?.1 ?? .infinity) { best = (id, d) }
+        }
+        return best?.0
+    }
+
+    func hitRoom(at screen: CGPoint) -> UUID? {
+        analysis.room(containing: viewport.world(screen))?.info?.id
     }
 
     func hitNode(at screen: CGPoint) -> UUID? {
@@ -224,12 +305,22 @@ final class EditorModel: ObservableObject {
     }
 
     func handleTap(at screen: CGPoint) {
-        let edge = hitEdge(at: screen)
-        if let edge, let pending = pendingMeasurement {
-            assign(pending, to: edge, source: .bosch)
-            return
+        let hit: Selection?
+        if let o = hitOpening(at: screen) {
+            hit = .opening(o)
+        } else if let e = hitEdge(at: screen) {
+            hit = .edge(e)
+        } else if let r = hitRoom(at: screen) {
+            hit = .room(r)
+        } else {
+            hit = nil
         }
-        selectedEdge = edge
+        if let opening = hit, case .opening = opening, selection != opening { openingField = .width }
+        selection = hit
+        if let pending = pendingMeasurement, hit != nil {
+            pendingMeasurement = nil
+            receiveMeasurement(pending, source: .bosch)
+        }
     }
 
     // MARK: - Přetahování bodů
@@ -268,11 +359,17 @@ final class EditorModel: ObservableObject {
 
     /// Nová míra z měřáku.
     func receiveMeasurement(_ meters: Double, source: MeasurementSource) {
-        if let e = selectedEdge {
+        switch selection {
+        case .edge(let e):
             assign(meters, to: e, source: source)
-        } else {
+        case .opening(let o):
+            setOpeningValue(meters, field: openingField, of: o, measured: source == .bosch, advance: true)
+        case .room(let r):
+            setRoomHeight(meters, for: r)
+            showToast("Světlá výška: \(Units.format(meters, unit: settings.unit))")
+        case nil:
             pendingMeasurement = meters
-            showToast("Naměřeno \(Units.format(meters, unit: settings.unit)) – klepni na stěnu")
+            showToast("Naměřeno \(Units.format(meters, unit: settings.unit)) – klepni na stěnu, otvor nebo místnost")
         }
     }
 
@@ -322,6 +419,108 @@ final class EditorModel: ObservableObject {
 
     func dismissPending() {
         pendingMeasurement = nil
+    }
+
+    // MARK: - Otvory
+
+    func addOpening(_ kind: OpeningKind, to edgeID: UUID) {
+        guard let e = plan.edge(edgeID) else { return }
+        let len = plan.length(of: e)
+        let width = min(kind.defaultWidth, max(len * 0.8, 0.1))
+        var p = plan
+        let o = Opening(edgeID: edgeID, kind: kind, offset: max((len - width) / 2, 0), width: width)
+        p.openings.append(o)
+        commit(p)
+        selection = .opening(o.id)
+        openingField = .width
+        showToast("\(kind.title): změř šířku laserem nebo ji zadej")
+    }
+
+    /// Zapíše rozměr otvoru. S `advance` přejde na další rozměr k měření.
+    func setOpeningValue(_ meters: Double, field: OpeningField, of id: UUID, measured: Bool, advance: Bool) {
+        guard let i = plan.openingIndex(id) else { return }
+        var p = plan
+        switch field {
+        case .width: p.openings[i].width = meters
+        case .offset: p.openings[i].offset = meters
+        case .height: p.openings[i].height = meters
+        case .sill: p.openings[i].sill = meters
+        }
+        p.openings[i].measured.insert(field.rawValue)
+        commit(p)
+        showToast("\(p.openings[i].kind.title) – \(field.title.lowercased()): \(Units.format(meters, unit: settings.unit))")
+        if advance {
+            let fields = OpeningField.fields(for: p.openings[i].kind)
+            if let k = fields.firstIndex(of: field), k + 1 < fields.count {
+                openingField = fields[k + 1]
+            }
+        }
+    }
+
+    @discardableResult
+    func setOpeningValue(text: String, field: OpeningField, of id: UUID) -> Bool {
+        guard let v = Units.parse(text, unit: settings.unit) else { return false }
+        setOpeningValue(v, field: field, of: id, measured: true, advance: true)
+        return true
+    }
+
+    func setOpeningKind(_ kind: OpeningKind, of id: UUID) {
+        guard let i = plan.openingIndex(id), plan.openings[i].kind != kind else { return }
+        var p = plan
+        p.openings[i].kind = kind
+        if !p.openings[i].measured.contains(OpeningField.height.rawValue) { p.openings[i].height = kind.defaultHeight }
+        if !p.openings[i].measured.contains(OpeningField.sill.rawValue) { p.openings[i].sill = kind.defaultSill }
+        commit(p)
+        if !OpeningField.fields(for: kind).contains(openingField) { openingField = .width }
+    }
+
+    func rotateDoorSwing(_ id: UUID) {
+        guard let i = plan.openingIndex(id) else { return }
+        var p = plan
+        p.openings[i].swing = (p.openings[i].swing + 1) % 4
+        commit(p)
+    }
+
+    /// Přepne, od kterého rohu stěny se měří odsazení (poloha otvoru zůstane).
+    func setOpeningFromEnd(_ fromEnd: Bool, of id: UUID) {
+        guard let i = plan.openingIndex(id), plan.openings[i].fromEnd != fromEnd,
+              let e = plan.edge(plan.openings[i].edgeID) else { return }
+        var p = plan
+        let len = p.length(of: e)
+        let start = p.openings[i].startFromA(edgeLength: len)
+        p.openings[i].fromEnd = fromEnd
+        p.openings[i].offset = fromEnd ? max(len - start - p.openings[i].width, 0) : start
+        commit(p)
+    }
+
+    func deleteOpening(_ id: UUID) {
+        var p = plan
+        let edge = p.opening(id)?.edgeID
+        p.openings.removeAll { $0.id == id }
+        commit(p)
+        selection = edge.map { .edge($0) }
+    }
+
+    // MARK: - Místnosti
+
+    private func updateRoom(_ id: UUID, _ change: (inout RoomInfo) -> Void) {
+        guard let i = plan.roomInfoIndex(id) else { return }
+        var p = plan
+        change(&p.roomInfos[i])
+        guard p.roomInfos[i] != plan.roomInfos[i] else { return }
+        commit(p)
+    }
+
+    func setRoomNumber(_ number: String, for id: UUID) {
+        updateRoom(id) { $0.number = number.trimmingCharacters(in: .whitespacesAndNewlines) }
+    }
+
+    func setRoomName(_ name: String, for id: UUID) {
+        updateRoom(id) { $0.name = name.trimmingCharacters(in: .whitespacesAndNewlines) }
+    }
+
+    func setRoomHeight(_ meters: Double?, for id: UUID) {
+        updateRoom(id) { $0.height = meters }
     }
 
     // MARK: - Úpravy čar

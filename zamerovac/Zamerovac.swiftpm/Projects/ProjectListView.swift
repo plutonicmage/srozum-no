@@ -144,9 +144,14 @@ struct HelpView: View {
                     HelpRow(icon: "arrow.up.left.and.arrow.down.right", title: "Měřítko", text: "První změřená stěna nastaví měřítko celého náčrtu. Další míry tvar upřesní, nezměřené stěny se dopočítají (≈).")
                     HelpRow(icon: "exclamationmark.triangle", title: "Rozpory", text: "Když si míry odporují (např. protilehlé stěny), délka zčervená. Přeměř ji nebo změň zámek směru stěny na Volná.")
                 }
+                Section("Místnosti, okna a dveře") {
+                    HelpRow(icon: "square.split.2x2", title: "Místnosti", text: "Uzavřené obrysy se samy očíslují a spočítá se plocha. Klepni dovnitř místnosti a zadej číslo a název (nebo vyber ze seznamu).")
+                    HelpRow(icon: "arrow.up.and.down", title: "Světlá výška", text: "Vyber místnost a změř laserem od podlahy ke stropu – výška se zapíše a dopočítá se objem.")
+                    HelpRow(icon: "door.left.hand.open", title: "Dveře, okna, průchody", text: "Vyber stěnu → Přidat: Dveře / Okno / Průchod. Laser pak postupně zapisuje šířku, odsazení od rohu, výšku a u oken parapet.")
+                }
                 Section("Export") {
-                    HelpRow(icon: "doc.richtext", title: "PDF", text: "A4 v měřítku 1:50, 1:100… s popisovým polem.")
-                    HelpRow(icon: "square.on.square.dashed", title: "DXF", text: "Pro AutoCAD, ProgeCAD, ArchiCAD… v milimetrech, hladiny STENY, POMOCNE, KOTY, MISTNOSTI.")
+                    HelpRow(icon: "doc.richtext", title: "PDF", text: "A4 v měřítku 1:50, 1:100… s popisovým polem, na další straně výkaz místností a výpis otvorů.")
+                    HelpRow(icon: "square.on.square.dashed", title: "DXF", text: "Pro AutoCAD, ProgeCAD, ArchiCAD… v milimetrech, hladiny STENY, POMOCNE, OTVORY, KOTY, MISTNOSTI.")
                 }
             }
             .navigationTitle("Nápověda")

@@ -39,11 +39,8 @@ struct EditorScreen: View {
                 HStack(alignment: .bottom) {
                     StatusChip(model: model)
                     Spacer()
-                    if let edgeID = model.selectedEdge, model.plan.edge(edgeID) != nil {
-                        EdgeInspector(model: model, edgeID: edgeID)
-                            .id(edgeID)
-                            .transition(.move(edge: .trailing).combined(with: .opacity))
-                    }
+                    inspector
+                        .transition(.move(edge: .trailing).combined(with: .opacity))
                 }
             }
             .padding()
@@ -63,7 +60,7 @@ struct EditorScreen: View {
                 .allowsHitTesting(false)
             }
         }
-        .animation(.easeInOut(duration: 0.2), value: model.selectedEdge)
+        .animation(.easeInOut(duration: 0.2), value: model.selection)
         .animation(.easeInOut(duration: 0.2), value: model.toast)
         .navigationTitle(model.plan.name)
         .navigationBarTitleDisplayMode(.inline)
@@ -84,6 +81,26 @@ struct EditorScreen: View {
         }
         .onDisappear {
             meter.onDistance = nil
+        }
+    }
+
+    @ViewBuilder
+    private var inspector: some View {
+        switch model.selection {
+        case .edge(let id):
+            if model.plan.edge(id) != nil {
+                EdgeInspector(model: model, edgeID: id).id(id)
+            }
+        case .opening(let id):
+            if model.plan.opening(id) != nil {
+                OpeningInspector(model: model, openingID: id).id(id)
+            }
+        case .room(let id):
+            if model.analysis.room(withInfo: id) != nil {
+                RoomInspector(model: model, roomID: id).id(id)
+            }
+        case nil:
+            EmptyView()
         }
     }
 
@@ -154,8 +171,8 @@ struct EditorScreen: View {
     }
 
     private func exportDXF() {
-        let text = DXFExporter().export(plan: model.plan)
-        if let url = Exports.write(Data(text.utf8), name: model.plan.name, ext: "dxf") { share = ShareItem(urls: [url]) }
+        let data = DXFExporter().exportData(plan: model.plan)
+        if let url = Exports.write(data, name: model.plan.name, ext: "dxf") { share = ShareItem(urls: [url]) }
     }
 
     private func exportJSON() {
@@ -178,7 +195,7 @@ private struct PendingBanner: View {
             VStack(alignment: .leading, spacing: 2) {
                 Text("Naměřeno \(Units.format(value, unit: unit))")
                     .font(.headline)
-                Text("Klepni na stěnu, ke které míra patří")
+                Text("Klepni na stěnu, otvor nebo místnost (výška)")
                     .font(.subheadline)
                     .foregroundStyle(.secondary)
             }
@@ -282,7 +299,7 @@ private struct EdgeInspector: View {
                     Text(edge.kind == .wall ? "Stěna" : "Pomocná čára")
                         .font(.headline)
                     Spacer()
-                    Button { model.selectedEdge = nil } label: {
+                    Button { model.selection = nil } label: {
                         Image(systemName: "xmark.circle.fill").foregroundStyle(.secondary)
                     }
                 }
@@ -303,6 +320,19 @@ private struct EdgeInspector: View {
                     Text("Zadej číslo, např. 3,85")
                         .font(.caption)
                         .foregroundStyle(.red)
+                }
+
+                if edge.kind == .wall {
+                    HStack(spacing: 8) {
+                        Text("Přidat:")
+                            .font(.subheadline)
+                            .foregroundStyle(.secondary)
+                        ForEach(OpeningKind.allCases) { k in
+                            Button(k.title) { model.addOpening(k, to: edgeID) }
+                                .buttonStyle(.bordered)
+                                .controlSize(.small)
+                        }
+                    }
                 }
 
                 Picker("Směr", selection: Binding(
@@ -374,6 +404,264 @@ private struct EdgeInspector: View {
             lengthText = ""
             invalidInput = false
             fieldFocused = false
+        } else {
+            invalidInput = true
+        }
+    }
+}
+
+// MARK: - Panel otvoru
+
+/// Panel vybraného otvoru: druh, rozměry (měřené laserem nebo zadané), poloha, mazání.
+private struct OpeningInspector: View {
+    @ObservedObject var model: EditorModel
+    @EnvironmentObject var settings: AppSettings
+    let openingID: UUID
+
+    @State var valueText = ""
+    @State var invalidInput = false
+    @FocusState var fieldFocused: Bool
+
+    var body: some View {
+        if let op = model.plan.opening(openingID) {
+            VStack(alignment: .leading, spacing: 10) {
+                HStack {
+                    Text(op.kind.title)
+                        .font(.headline)
+                    Spacer()
+                    Button { model.selection = nil } label: {
+                        Image(systemName: "xmark.circle.fill").foregroundStyle(.secondary)
+                    }
+                }
+
+                Picker("Druh", selection: Binding(
+                    get: { op.kind },
+                    set: { model.setOpeningKind($0, of: openingID) }
+                )) {
+                    ForEach(OpeningKind.allCases) { k in
+                        Text(k.title).tag(k)
+                    }
+                }
+                .pickerStyle(.segmented)
+
+                VStack(spacing: 2) {
+                    ForEach(OpeningField.fields(for: op.kind)) { f in
+                        Button {
+                            model.openingField = f
+                        } label: {
+                            HStack {
+                                Text(f.title)
+                                    .frame(width: 80, alignment: .leading)
+                                Text(f.value(in: op).map { Units.format($0, unit: settings.unit) } ?? "—")
+                                    .monospacedDigit()
+                                    .fontWeight(f == model.openingField ? .semibold : .regular)
+                                Spacer()
+                                Image(systemName: op.measured.contains(f.rawValue) ? "checkmark.circle.fill" : "circle.dashed")
+                                    .foregroundStyle(op.measured.contains(f.rawValue) ? Color.green : Color.secondary)
+                            }
+                            .padding(.vertical, 6)
+                            .padding(.horizontal, 10)
+                            .background(f == model.openingField ? Color.orange.opacity(0.2) : Color.clear,
+                                        in: RoundedRectangle(cornerRadius: 8))
+                            .contentShape(Rectangle())
+                        }
+                        .buttonStyle(.plain)
+                    }
+                }
+
+                Text("Laser teď zapíše: \(model.openingField.title.lowercased()). Pak se posune na další rozměr.")
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+
+                HStack {
+                    TextField("\(model.openingField.title) (\(settings.unit.title))", text: $valueText)
+                        .keyboardType(.decimalPad)
+                        .textFieldStyle(.roundedBorder)
+                        .focused($fieldFocused)
+                        .onSubmit(apply)
+                    Button("Zapsat", action: apply)
+                        .buttonStyle(.borderedProminent)
+                        .disabled(valueText.isEmpty)
+                }
+                if invalidInput {
+                    Text("Zadej číslo, např. 0,8")
+                        .font(.caption)
+                        .foregroundStyle(.red)
+                }
+
+                Picker("Odsazení měřeno", selection: Binding(
+                    get: { op.fromEnd },
+                    set: { model.setOpeningFromEnd($0, of: openingID) }
+                )) {
+                    Text("Od začátku stěny").tag(false)
+                    Text("Od konce stěny").tag(true)
+                }
+                .pickerStyle(.segmented)
+
+                HStack {
+                    if op.kind == .door {
+                        Button { model.rotateDoorSwing(openingID) } label: {
+                            Label("Otočit křídlo", systemImage: "arrow.triangle.2.circlepath")
+                        }
+                        .buttonStyle(.bordered)
+                    }
+                    Spacer()
+                    Button(role: .destructive) { model.deleteOpening(openingID) } label: {
+                        Label("Smazat", systemImage: "trash")
+                    }
+                    .buttonStyle(.bordered)
+                }
+            }
+            .padding(16)
+            .frame(width: 360)
+            .background(.regularMaterial, in: RoundedRectangle(cornerRadius: 18))
+            .shadow(color: .black.opacity(0.12), radius: 10, y: 4)
+        }
+    }
+
+    private func apply() {
+        if model.setOpeningValue(text: valueText, field: model.openingField, of: openingID) {
+            valueText = ""
+            invalidInput = false
+            fieldFocused = false
+        } else {
+            invalidInput = true
+        }
+    }
+}
+
+// MARK: - Panel místnosti
+
+/// Panel vybrané místnosti: číslo, název, světlá výška, plocha, obvod, objem.
+private struct RoomInspector: View {
+    @ObservedObject var model: EditorModel
+    @EnvironmentObject var settings: AppSettings
+    let roomID: UUID
+
+    @State var number = ""
+    @State var name = ""
+    @State var heightText = ""
+    @State var invalidInput = false
+    @FocusState var focused: Bool
+
+    static let suggestions = [
+        "Obývací pokoj", "Kuchyň", "Kuchyň s jídelnou", "Jídelna", "Ložnice", "Pokoj", "Dětský pokoj",
+        "Pracovna", "Koupelna", "WC", "Koupelna s WC", "Předsíň", "Zádveří", "Chodba", "Hala", "Schodiště",
+        "Spíž", "Šatna", "Komora", "Technická místnost", "Kotelna", "Prádelna", "Sklep", "Sklad",
+        "Garáž", "Dílna", "Terasa", "Balkon", "Lodžie", "Půda"
+    ]
+
+    var body: some View {
+        if let room = model.analysis.room(withInfo: roomID), let info = room.info {
+            VStack(alignment: .leading, spacing: 12) {
+                HStack {
+                    Text("Místnost")
+                        .font(.headline)
+                    Spacer()
+                    Button { save(); model.selection = nil } label: {
+                        Image(systemName: "xmark.circle.fill").foregroundStyle(.secondary)
+                    }
+                }
+
+                HStack {
+                    TextField("Č.", text: $number)
+                        .textFieldStyle(.roundedBorder)
+                        .frame(width: 72)
+                        .focused($focused)
+                        .onSubmit(save)
+                    TextField("Název místnosti", text: $name)
+                        .textFieldStyle(.roundedBorder)
+                        .focused($focused)
+                        .onSubmit(save)
+                    Menu {
+                        ForEach(Self.suggestions, id: \.self) { s in
+                            Button(s) {
+                                name = s
+                                save()
+                            }
+                        }
+                    } label: {
+                        Image(systemName: "list.bullet.circle")
+                            .font(.title3)
+                    }
+                }
+
+                HStack(spacing: 20) {
+                    stat("Plocha", Units.formatArea(room.area))
+                    stat("Obvod", Units.format(room.perimeter, unit: .m))
+                    if let v = room.volume {
+                        stat("Objem", Units.number(v, decimals: 2) + " m³")
+                    }
+                }
+
+                HStack(alignment: .firstTextBaseline) {
+                    Text("Světlá výška")
+                    Spacer()
+                    Text(info.height.map { Units.format($0, unit: settings.unit) } ?? "—")
+                        .font(.title3.weight(.semibold))
+                        .monospacedDigit()
+                }
+                Text("Změř laserem od podlahy ke stropu – výška se zapíše k vybrané místnosti.")
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+
+                HStack {
+                    TextField("Výška (\(settings.unit.title))", text: $heightText)
+                        .keyboardType(.decimalPad)
+                        .textFieldStyle(.roundedBorder)
+                        .onSubmit(applyHeight)
+                    Button("Zapsat", action: applyHeight)
+                        .buttonStyle(.borderedProminent)
+                        .disabled(heightText.isEmpty)
+                }
+                if invalidInput {
+                    Text("Zadej číslo, např. 2,6")
+                        .font(.caption)
+                        .foregroundStyle(.red)
+                }
+                if info.height != nil {
+                    Button(role: .destructive) { model.setRoomHeight(nil, for: roomID) } label: {
+                        Label("Smazat výšku", systemImage: "delete.left")
+                    }
+                    .font(.caption)
+                }
+            }
+            .padding(16)
+            .frame(width: 360)
+            .background(.regularMaterial, in: RoundedRectangle(cornerRadius: 18))
+            .shadow(color: .black.opacity(0.12), radius: 10, y: 4)
+            .onAppear {
+                number = info.number
+                name = info.name
+            }
+            .onChange(of: focused) { _, isFocused in
+                if !isFocused { save() }
+            }
+            .onDisappear(perform: save)
+        }
+    }
+
+    private func stat(_ title: String, _ value: String) -> some View {
+        VStack(alignment: .leading, spacing: 2) {
+            Text(title)
+                .font(.caption)
+                .foregroundStyle(.secondary)
+            Text(value)
+                .font(.callout.weight(.semibold))
+                .monospacedDigit()
+        }
+    }
+
+    private func save() {
+        model.setRoomNumber(number, for: roomID)
+        model.setRoomName(name, for: roomID)
+    }
+
+    private func applyHeight() {
+        if let v = Units.parse(heightText, unit: settings.unit) {
+            model.setRoomHeight(v, for: roomID)
+            heightText = ""
+            invalidInput = false
         } else {
             invalidInput = true
         }

@@ -50,9 +50,11 @@ vývojářským účtem (99 USD/rok) rok – a jde ji pak rozeslat i přes TestF
 | Smazat čáry | nástroj **Guma** a přejet přes ně |
 | Změřit stěnu | vybrat stěnu → zmáčknout tlačítko na měřáku |
 | Zadat délku ručně | panel stěny → pole Délka → Zapsat |
+| Číslo, název, výška místnosti | klepnout dovnitř místnosti → panel místnosti; výšku změří laser |
+| Dveře / okno / průchod | vybrat stěnu → Přidat; laser zapisuje šířku → odsazení → výšku → parapet |
 | Kreslit bez tužky | ikona ruky v liště (pak posun/zoom dvěma prsty) |
 | Krok zpět / vpřed | šipky vlevo nahoře |
-| Export | ikona sdílení → PDF / DXF / záloha |
+| Export | ikona sdílení → PDF (výkres + výkaz místností a otvorů) / DXF / záloha |
 
 **Měřítko:** první změřená stěna nastaví měřítko celého náčrtu. Další míry tvar
 upřesní, nezměřené stěny se dopočítají (zobrazí se s „≈“). Když si míry odporují,

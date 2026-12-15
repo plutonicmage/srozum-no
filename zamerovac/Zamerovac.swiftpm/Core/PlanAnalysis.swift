@@ -7,6 +7,28 @@ struct Room: Equatable {
     /// Plocha v m².
     var area: Double
     var centroid: Vec2
+    /// Obvod v m.
+    var perimeter: Double = 0
+    /// Uživatelské údaje (číslo, název, výška), pokud jsou přiřazené.
+    var info: RoomInfo?
+
+    var volume: Double? { info?.height.map { $0 * area } }
+
+    var title: String {
+        guard let info else { return "" }
+        return [info.number, info.name].filter { !$0.isEmpty }.joined(separator: " ")
+    }
+}
+
+/// Geometrie otvoru pro kreslení a export.
+struct OpeningGeometry {
+    var p1: Vec2
+    var p2: Vec2
+    /// Jednotkový směr stěny (a → b).
+    var direction: Vec2
+    /// Jednotková normála stěny.
+    var normal: Vec2
+    var width: Double
 }
 
 /// Odvozené údaje o výkresu: délky čar, rozpory měření, místnosti a plochy.
@@ -35,7 +57,35 @@ struct PlanAnalysis {
         }
         self.lengths = lengths
         self.conflicts = conflicts
-        self.rooms = PlanAnalysis.findRooms(plan: plan, positions: pos)
+        var rooms = PlanAnalysis.findRooms(plan: plan, positions: pos)
+        let match = RoomMatcher.match(rooms: rooms, infos: plan.roomInfos)
+        for i in rooms.indices {
+            if let k = match[i] { rooms[i].info = plan.roomInfos[k] }
+        }
+        self.rooms = rooms
+        var og: [UUID: OpeningGeometry] = [:]
+        for o in plan.openings {
+            guard let e = plan.edge(o.edgeID), let a = pos[e.a], let b = pos[e.b] else { continue }
+            let len = a.distance(to: b)
+            guard len > 1e-6 else { continue }
+            let u = (b - a) / len
+            let w = min(o.width, len)
+            let s = o.startFromA(edgeLength: len)
+            og[o.id] = OpeningGeometry(p1: a + u * s, p2: a + u * (s + w), direction: u, normal: u.perpendicular, width: w)
+        }
+        self.openings = og
+    }
+
+    /// Geometrie otvorů podle id.
+    let openings: [UUID: OpeningGeometry]
+
+    func room(withInfo id: UUID) -> Room? {
+        rooms.first(where: { $0.info?.id == id })
+    }
+
+    /// Místnost, ve které leží bod.
+    func room(containing p: Vec2) -> Room? {
+        rooms.filter { Geometry.contains($0.polygon, p) }.min(by: { $0.area < $1.area })
     }
 
     var totalArea: Double { rooms.reduce(0) { $0 + $1.area } }
@@ -90,7 +140,9 @@ struct PlanAnalysis {
             let poly = face.map { pos[$0]! }
             let area = Geometry.signedArea(poly)
             if area > 1e-4 {
-                rooms.append(Room(nodeIDs: face, polygon: poly, area: area, centroid: labelPoint(poly)))
+                var perimeter = 0.0
+                for i in 0..<poly.count { perimeter += poly[i].distance(to: poly[(i + 1) % poly.count]) }
+                rooms.append(Room(nodeIDs: face, polygon: poly, area: area, centroid: labelPoint(poly), perimeter: perimeter))
             }
         }
         return rooms
