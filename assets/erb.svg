@@ -1,0 +1,21 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 600 720" role="img" aria-label="Erb Srozuměno">
+  <defs><clipPath id="stit"><path d="M100 50H500V320C500 450 410 530 300 590C190 530 100 450 100 320Z"/></clipPath></defs>
+  <g clip-path="url(#stit)">
+    <rect x="100" y="50" width="400" height="550" fill="#2E7D4F"/>
+    <rect x="100" y="50" width="400" height="125" fill="#1C2B33"/>
+    <rect x="100" y="175" width="400" height="9" fill="#F3F5F4"/>
+  </g>
+  <g stroke="#F3F5F4" stroke-width="5">
+    <circle cx="200" cy="114" r="32" fill="#B23A2E"/>
+    <circle cx="300" cy="114" r="32" fill="#E0A030"/>
+    <circle cx="400" cy="114" r="32" fill="#3FA468"/>
+  </g>
+  <path d="M212 222H346L388 264V480H212Z" fill="#fff" stroke="#1C2B33" stroke-width="7" stroke-linejoin="round"/>
+  <path d="M346 222V264H388" fill="#D8DEDD" stroke="#1C2B33" stroke-width="7" stroke-linejoin="round"/>
+  <path d="M240 268H318M240 298H360M240 328H360" stroke="#4A5A62" stroke-width="8" stroke-linecap="round"/>
+  <path d="M250 402L286 438L352 366" fill="none" stroke="#B23A2E" stroke-width="20" stroke-linecap="round" stroke-linejoin="round"/>
+  <path d="M100 50H500V320C500 450 410 530 300 590C190 530 100 450 100 320Z" fill="none" stroke="#1C2B33" stroke-width="12" stroke-linejoin="round"/>
+  <path d="M30 590H130V665H30L58 627ZM570 590H470V665H570L542 627Z" fill="#8A2B22"/>
+  <path d="M85 565H515V645H85Z" fill="#B23A2E" stroke="#F3F5F4" stroke-width="5"/>
+  <text x="300" y="619" text-anchor="middle" font-family="'IBM Plex Serif',Georgia,serif" font-weight="600" font-size="40" fill="#fff">Věz, co podepisuješ</text>
+</svg>
