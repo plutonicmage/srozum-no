@@ -3,6 +3,7 @@ import { h, tl, toast, potvrd, zadej, vyprazdni, radek, poleDelky, fmt, prepinac
 import { stav, odebirej, zmena, otevri, novy, smaz, duplikuj, importuj, exportuj } from './stav.js';
 import { ulozSoubor } from './soubory.js';
 import { trvale } from './uloziste.js';
+import { nabidnoutPlochu, navodNaPlochu } from './instalace.js';
 
 export function vytvor(koren, app) {
   koren.classList.add('posuvny');
@@ -31,6 +32,7 @@ export function vytvor(koren, app) {
           radek('Stropy', poleDelky({ hodnota: p.nast.tlStrop, min: 0.05, naZmenu: v => { p.nast.tlStrop = v; zmena(); } }))),
         h('p', { class: 'male tlum', style: { margin: 0 } }, 'Tloušťky platí tam, kde jste je nezměřili: obvodové stěny se dají upravit u každé stěny zvlášť, příčky vznikají z mezery mezi místnostmi.'),
         radek('Výška dveří 1 950–2 050 mm', prepinac([[false, 'zaokrouhlit'], [true, 'psát 1970']], !!p.nast.dvere1970, v => { p.nast.dvere1970 = v; zmena(); }))),
+      nabidnoutPlochu() && h('section', { class: 'karta rada mezi' }, h('span', { style: { flex: 1 } }, h('b', null, 'Aplikace na ploše telefonu'), h('span', { class: 'male tlum', style: { display: 'block' } }, 'Vlastní ikona, celá obrazovka, funguje i bez signálu.')), tl('Jak na to', { naKlik: navodNaPlochu })),
       h('section', { class: 'sloupec' }, h('h2', null, 'Soubor projektu'),
         h('div', { class: 'rada roztah' },
           tl('Uložit do souboru', { ikona: 'stahnout', naKlik: () => ulozSoubor(`${p.nazev || 'zamereni'}.json`, exportuj()) }),

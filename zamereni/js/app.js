@@ -61,6 +61,7 @@ async function start(horke = {}) {
   await nactiVse(horke);
   addEventListener('hashchange', () => ukaz(location.hash.slice(1)));
   ukaz(location.hash.slice(1) || horke.pohled || VYCHOZI);
+  import('./instalace.js').then(m => m.spustInstalaci()).catch(() => {});   // offline režim a aplikace na ploše (mimo Claude)
   // při nové verzi stránky se rozdělaná práce přenese
   window.claude?.hot?.snapshot?.(() => ({ projekt: stav.projekt, pohled: aktivni }));
 }

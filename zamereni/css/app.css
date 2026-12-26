@@ -114,3 +114,6 @@ select.pole{appearance:none;-webkit-appearance:none;padding-right:34px;backgroun
 .nastroje .tl{background:var(--papir);box-shadow:0 1px 6px rgba(0,0,0,.22),inset 0 0 0 1px var(--linka)}
 .nastroje .tl.hlavni{background:var(--akcent);box-shadow:0 2px 10px rgba(0,0,0,.3)}
 .prazdno{flex:1;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:14px;padding:24px;text-align:center}
+
+/* tlačítka Claude (sdílení, komentáře) v hlavičce – jen když stránka běží jako artefakt */
+.hlava claude-share,.hlava claude-comment{--claude-color:var(--na-modre);--claude-background:transparent;--claude-font-family:var(--pismo);flex:none}

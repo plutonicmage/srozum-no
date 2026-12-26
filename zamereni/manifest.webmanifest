@@ -1,8 +1,11 @@
 {
-  "name": "Zaměření – půdorys a 3D model z videa",
+  "name": "Zaměření – dům z videa, 3D model a výkresy",
   "short_name": "Zaměření",
   "lang": "cs",
-  "start_url": "./",
+  "id": "zamereni",
+  "description": "Zaměření rodinného domu telefonem: z videa rozměry místností, 3D model a výkresy.",
+  "categories": ["productivity", "utilities"],
+  "start_url": "app",
   "scope": "./",
   "display": "standalone",
   "orientation": "any",

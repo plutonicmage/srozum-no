@@ -56,6 +56,7 @@ export function doplnProjekt(p) {
   q.strecha = { ...VYCHOZI.strecha, typ: 'zadna', ...(p.strecha || {}) };
   if (typeof q.teren !== 'number') q.teren = -0.3;
   if (!Array.isArray(q.rezy)) q.rezy = [];
+  q.prvky = (Array.isArray(p.prvky) ? p.prvky : []).filter(k => k && k.typ && (k.typ === 'stresni-okno' || q.podlazi.some(x => x.id === k.podlazi))).map(k => ({ ...k, id: k.id || noveId() }));
   return prepocitejUrovne(q);
 }
 

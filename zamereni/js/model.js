@@ -6,6 +6,11 @@ export const VYCHOZI = {
   dvere: { sirka: 0.8, vyska: 2.0, z: 0 }, okno: { sirka: 1.2, vyska: 1.5, z: 0.9 }, pruchod: { sirka: 1.2, vyska: 2.1, z: 0 },
   vyska: 2.6,                                   // světlá výška místnosti
   schodiste: { typ: 'prime', sirka: 0.9, stupnu: 17, hloubka: 0.27, mezera: 0.1, uhel: 0, zrcadlit: false },
+  komin: { sirka: 0.45, delka: 0.45, uhel: 0, nad: 1.0, pruduchu: 1 },   // nad = o kolik komín přesahuje střechu v místě, kde jí prochází
+  sloup: { sirka: 0.3, delka: 0.3, uhel: 0 },
+  terasa: { druh: 'terasa', tl: 0.15, dz: -0.02, zabradli: false },       // druh: 'terasa' | 'balkon' | 'plocha' (zpevněná plocha); dz = úroveň povrchu vůči podlaze podlaží
+  stresniOkno: { sirka: 0.78, delka: 1.18 },                              // delka se měří po spádu střechy
+  vrata: { sirka: 2.5, vyska: 2.1, z: 0 },
   strecha: { typ: 'sedlova', sklon: 35, hreben: 'podel', obracene: false, presah: 0.5, tl: 0.3, podkrovi: false, nadezdivka: 0 },
 };
 
@@ -13,7 +18,7 @@ export function novyProjekt(nazev = 'Nové zaměření') {
   const pod = { id: noveId(), nazev: '1.NP', z: 0, kv: 2.9 };
   return { id: noveId(), nazev, misto: '', vypracoval: '', datum: new Date().toLocaleDateString('cs-CZ'), stupen: 'Zaměření stávajícího stavu', zmeneno: Date.now(),
     nast: { stena: 10, otvor: 50, dvere1970: false, tlObvod: 0.45, tlPricka: 0.15, tlStrop: 0.3, format: 'A3', meritko: 0 },
-    podlazi: [pod], zakladni: pod.id, mistnosti: [], schodiste: [], strecha: { ...VYCHOZI.strecha, typ: 'zadna' }, teren: -0.3, sever: null, rezy: [] };
+    podlazi: [pod], zakladni: pod.id, mistnosti: [], schodiste: [], strecha: { ...VYCHOZI.strecha, typ: 'zadna' }, teren: -0.3, sever: null, rezy: [], prvky: [] };
 }
 
 // ---------- mnohoúhelníky ----------
@@ -75,7 +80,7 @@ export function pridejPodlazi(p, kde = 'nad', vlast = {}) {
 }
 export function smazPodlazi(p, id) {
   if (p.podlazi.length < 2) return false;
-  p.podlazi = p.podlazi.filter(q => q.id !== id); p.mistnosti = p.mistnosti.filter(m => m.podlazi !== id); p.schodiste = (p.schodiste || []).filter(s => s.podlazi !== id);
+  p.podlazi = p.podlazi.filter(q => q.id !== id); p.mistnosti = p.mistnosti.filter(m => m.podlazi !== id); p.schodiste = (p.schodiste || []).filter(s => s.podlazi !== id); p.prvky = (p.prvky || []).filter(k => k.podlazi !== id);
   if (p.zakladni === id) p.zakladni = p.podlazi[0].id;
   prepocitejUrovne(p); return true;
 }
@@ -162,7 +167,7 @@ export function poStenach(delky, otoceni = []) {
   }
   return { body, odchylka: Math.hypot(x, y) };
 }
-// typ: 'dvere' | 'okno' | 'pruchod' (otvor bez dveří)
+// typ: 'dvere' | 'okno' | 'pruchod' (otvor bez dveří) | 'vrata' (garážová vrata)
 export function novyOtvor(m, typ, stena, s, vlast = {}) {
   const v = VYCHOZI[typ] || VYCHOZI.dvere, l = delkaSteny(m.body, stena), sirka = Math.min(vlast.sirka ?? v.sirka, Math.max(0.1, l - 0.1));
   const o = { id: noveId(), typ, stena, s: Math.max(0, Math.min(l - sirka, s ?? (l - sirka) / 2)), sirka, z: vlast.z ?? v.z, vyska: vlast.vyska ?? v.vyska, panty: vlast.panty || 'L', dovnitr: vlast.dovnitr ?? true };
@@ -212,6 +217,31 @@ export function schodyGeometrie(s) {
   return { n, obrys: kruh(obrys), cara: cara.map(T), stupne: K.map(([x0, y0, x1, y1, i, podesta]) => ({ i, podesta: !!podesta, obrys: kruh([[x0, y0], [x1, y0], [x1, y1], [x0, y1]]) })) };
 }
 
+// ---------- ostatní části domu: komín, sloup, terasa/balkon, střešní okno ----------
+// Zatím jen datový model: geometrie, 3D ani výkresy tyhle prvky ještě neznají.
+/* projekt.prvky = [
+     { id, typ: 'komin',  podlazi (kde začíná), x, y (střed), sirka, delka, uhel (stupně), nad, pruduchu },   // jde všemi podlažími nahoru a nad střechu
+     { id, typ: 'sloup',  podlazi, x, y, sirka, delka, uhel },                                              // zděný pilíř na jednom podlaží
+     { id, typ: 'terasa', podlazi, druh: 'terasa'|'balkon'|'plocha', body: [[x, y], …], dz, tl, zabradli, nazev? },  // deska vně místností
+     { id, typ: 'stresni-okno', x, y (střed v půdorysu), sirka, delka (po spádu) },
+   ] */
+export function novyPrvek(p, typ, podlazi, vlast = {}) {
+  const v = typ === 'komin' ? VYCHOZI.komin : typ === 'sloup' ? VYCHOZI.sloup : typ === 'terasa' ? VYCHOZI.terasa : typ === 'stresni-okno' ? VYCHOZI.stresniOkno : {};
+  const k = { id: noveId(), typ, ...(typ === 'stresni-okno' ? {} : { podlazi: podlazi || zakladniPodlazi(p).id }), ...(typ === 'terasa' ? { body: [] } : { x: 0, y: 0 }), ...v, ...vlast };
+  (p.prvky ||= []).push(k); return k;
+}
+// Půdorysný obrys prvku (proti směru hodin): obdélník kolem středu, u terasy její body
+export function obrysPrvku(k) {
+  if (k.typ === 'terasa') return plocha(k.body) < 0 ? k.body.slice().reverse() : k.body;
+  const a = (k.sirka || 0.3) / 2, b = (k.delka || 0.3) / 2;
+  return otoc([[-a, -b], [a, -b], [a, b], [-a, b]], (k.uhel || 0) * Math.PI / 180).map(([x, y]) => [x + k.x, y + k.y]);
+}
+// Prvky, které se týkají podlaží: sloupy a terasy na něm, komíny od svého podlaží výš. Střešní okna patří střeše.
+export function prvkyPodlazi(p, id) {
+  const i = p.podlazi.findIndex(q => q.id === id);
+  return (p.prvky || []).filter(k => k.typ === 'komin' ? (j => j >= 0 && j <= i)(p.podlazi.findIndex(q => q.id === k.podlazi)) : k.typ !== 'stresni-okno' && k.podlazi === id);
+}
+
 // ---------- kontrola ----------
 // Vrací srozumitelná upozornění [{mistnost?, otvor?, podlazi?, text}]
 export function zkontroluj(p) {
@@ -222,7 +252,7 @@ export function zkontroluj(p) {
     for (let i = 0; i < n; i++) if (delkaSteny(m.body, i) < 0.02) u.push({ mistnost: m, text: `${m.nazev}: stěna ${i + 1} je kratší než 20 mm.` });
     for (let i = 0; i < n; i++) for (let j = i + 2; j < n; j++) { if (i === 0 && j === n - 1) continue; if (protinaji(m.body[i], m.body[(i + 1) % n], m.body[j], m.body[(j + 1) % n])) u.push({ mistnost: m, text: `${m.nazev}: stěny ${i + 1} a ${j + 1} se kříží.` }); }
     for (const o of m.otvory) {
-      const l = delkaSteny(m.body, o.stena), co = o.typ === 'okno' ? 'okno' : o.typ === 'pruchod' ? 'průchod' : 'dveře';
+      const l = delkaSteny(m.body, o.stena), co = o.typ === 'okno' ? 'okno' : o.typ === 'pruchod' ? 'průchod' : o.typ === 'vrata' ? 'vrata' : 'dveře';
       if (o.s < -1e-6 || o.s + o.sirka > l + 1e-6) u.push({ mistnost: m, otvor: o, text: `${m.nazev}: ${co} přesahuje stěnu ${o.stena + 1}.` });
       if (m.vyska && o.z + o.vyska > m.vyska + 1e-6) u.push({ mistnost: m, otvor: o, text: `${m.nazev}: ${co} je vyšší než místnost.` });
       for (const q of m.otvory) if (q !== o && q.stena === o.stena && q.id > o.id && o.s < q.s + q.sirka - 1e-6 && q.s < o.s + o.sirka - 1e-6 && o.z < q.z + q.vyska && q.z < o.z + o.vyska) u.push({ mistnost: m, otvor: o, text: `${m.nazev}: otvory na stěně ${o.stena + 1} se překrývají.` });

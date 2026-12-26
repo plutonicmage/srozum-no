@@ -2,14 +2,16 @@
 <html lang="cs">
 <head>
 <meta charset="utf-8">
-<script>if(location.pathname==='/zamereni')document.write('<base href="/zamereni/">')</script>
+<script>if(location.pathname==='/zamereni')location.replace('/zamereni/app'+location.hash)</script>
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
 <title>Zaměření</title>
-<meta name="claude:search" content="Aplikace pro zaměření místností a staveb z videa nebo kamerou telefonu. Z videa spočítá 3D body, z označených rohů vznikne 3D model a z něj půdorys, řez a pohledy s kótami ke stažení v PDF, DXF a SVG. Vypadá jako stavební výkres: černé čáry na bílém papíře, v tmavém režimu modrotisk. Jiné názvy: skener místností, půdorys z videa, pasport stavby, fotogrammetrie.">
+<meta name="claude:search" content="Aplikace pro zaměření rodinného domu telefonem. Z videa nebo kamerou spočítá rozměry místností, složí model domu po podlažích se schodištěm a střechou a vytvoří půdorysy, řezy a pohledy s kótami ke stažení v PDF, DXF a SVG. Vypadá jako stavební výkres: černé čáry na bílém papíře, v tmavém režimu modrotisk. Jiné názvy: zaměření stávajícího stavu, pasport stavby, skener místností, půdorys z videa, fotogrammetrie.">
 <meta name="theme-color" content="#1546c7" media="(prefers-color-scheme: light)">
 <meta name="theme-color" content="#071a45" media="(prefers-color-scheme: dark)">
 <meta name="mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<meta name="format-detection" content="telephone=no">
 <meta name="apple-mobile-web-app-title" content="Zaměření">
 <link rel="manifest" href="manifest.webmanifest">
 <link rel="icon" href="ikona.svg" type="image/svg+xml">
@@ -21,6 +23,7 @@
   <button type="button" class="hlava-projekt" id="hl-projekt" aria-label="Projekt a nastavení"><b>Zaměření</b><span id="hl-nazev"></span></button>
   <button type="button" class="tl ikona" id="hl-zpet" aria-label="Zpět" title="Zpět" disabled><svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M9 14 4 9l5-5M4 9h10a6 6 0 0 1 0 12h-3"/></svg></button>
   <button type="button" class="tl ikona" id="hl-znovu" aria-label="Znovu" title="Znovu" disabled><svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m15 14 5-5-5-5M20 9H10a6 6 0 0 0 0 12h3"/></svg></button>
+  <claude-comment></claude-comment><claude-share></claude-share>
 </header>
 <main id="obsah">
   <section class="pohled" id="p-mereni" hidden></section>

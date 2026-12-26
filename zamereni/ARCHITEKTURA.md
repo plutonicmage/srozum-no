@@ -23,7 +23,10 @@ Co uživatel chce (závazné):
 ## Soubory
 
 ```
-index.html            kostra stránky, hlavička, spodní lišta
+index.html            kostra stránky, hlavička, spodní lišta (vstup pro Claude artefakt)
+app.html              totožná kopie index.html – adresa aplikace na vlastním webu (/zamereni/app), kvůli offline režimu
+sw.js                 offline režim (service worker), jen mimo Claude
+manifest.webmanifest  údaje pro přidání na plochu telefonu
 css/app.css           společný vzhled (proměnné, tlačítka, pole, dialogy, listy)
 css/<modul>.css       vzhled jednoho modulu, načítá si ho modul sám: nactiStyl('css/editor.css')
 js/app.js             spouštěč, navigace #mereni #pudorys #model #vykresy #projekty
@@ -34,6 +37,7 @@ js/soubory.js         ulozSoubor(nazev, data), zip([{nazev, data}])
 js/model.js           datový model domu a operace nad ním
 js/geometrie.js       zdivo, otvory, stropy, schody, střecha → půdorys, 3D tělesa, síť, řez, fasády, STL
 js/projekty.js        pohled Projekt (razítko, nastavení, seznam projektů)
+js/instalace.js       aplikace na ploše telefonu: zapnutí offline režimu, návod k přidání na plochu
 js/mereni.js          rozcestník měření
 js/editor*.js         pohled Půdorys – editor domu po podlažích
 js/pohled3d.js        pohled 3D
@@ -129,6 +133,14 @@ Mnohoúhelníky jsou ve formátu knihovny polygon-clipping: `MultiPolygon = [Pol
 - Místnosti: číslo v kroužku nebo rámečku, název, plocha na dvě desetinná místa; tabulka místností u půdorysu.
 - Schodiště v půdorysu: stupně, výstupní čára se šipkou nahoru a kroužkem u nástupu, počet × výška × šířka stupně; u spodního podlaží přerušení šikmou čarou.
 - Řez: řezané konstrukce tlustě s výplní, za řezem tence; výškové kóty podlah, stropů, hřebene, terén.
+
+## Aplikace na iPhonu
+
+Na vlastní adrese (Vercel, `https://…/zamereni`) je to běžná webová aplikace pro iPhone: v Safari se přidá na plochu (Sdílet → Přidat na plochu), dostane vlastní ikonu, běží přes celou obrazovku, funguje bez signálu (`sw.js`) a smí používat kameru naživo i čidla pohybu.
+
+- `index.html` a `app.html` musí zůstat **totožné** (po úpravě jednoho zkopírovat do druhého). `/zamereni` se přesměruje na `/zamereni/app`: ta adresa leží uvnitř složky aplikace, takže fungují poměrné cesty a offline režim má správný dosah.
+- Uvnitř Claude (artefakt) nejde service worker, přidání na plochu ani kamera naživo – tam se měří z nahraného videa a soubory se ukládají přes `ulozSoubor`. Rozlišení: `vClaude()` z `instalace.js`.
+- Po změně seznamu základních souborů nebo při větší změně zvyšte `VERZE` v `sw.js`.
 
 ## Zkoušení
 
