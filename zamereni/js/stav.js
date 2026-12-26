@@ -1,0 +1,88 @@
+// Stav aplikace: otevřený projekt, výběr, historie (zpět/znovu) a ukládání.
+import * as ulo from './uloziste.js';
+import { novyProjekt, ukazka, noveId, VYCHOZI, prepocitejUrovne, najdiPodlazi } from './model.js';
+
+export const stav = {
+  projekt: null,      // otevřený projekt (viz model.js)
+  seznam: [],         // přehled uložených projektů [{id, nazev, zmeneno, mistnosti}]
+  podlazi: null,      // id právě zobrazeného podlaží
+  vyber: null,        // { mistnost: id, stena?: index, otvor?: id } nebo { schodiste: id } nebo null
+  sken: null,         // rozpracované měření z videa (jen v paměti)
+};
+const posluchaci = new Set();
+let historie = [], kde = -1, casovac = 0;
+
+// odebirej(fn): fn(co) se volá při změnách. co: 'model' (data projektu), 'vyber', 'podlazi' (přepnuto podlaží), 'projekt' (otevřen jiný), 'seznam'
+export const odebirej = fn => { posluchaci.add(fn); return () => posluchaci.delete(fn); };
+export function oznam(co) { for (const f of [...posluchaci]) { try { f(co); } catch (e) { console.error(e); } } }
+
+// Zavolej PO každé úpravě stav.projekt. Uloží krok do historie, naplánuje uložení a oznámí změnu.
+export function zmena(co = 'model', { doHistorie = true } = {}) {
+  const p = stav.projekt; if (!p) return;
+  p.zmeneno = Date.now();
+  if (doHistorie) { historie.length = kde + 1; historie.push(JSON.stringify(p)); if (historie.length > 80) historie.shift(); kde = historie.length - 1; }
+  hlidejPodlazi(); naplanujUlozeni(); oznam(co);
+}
+export const mohuZpet = () => kde > 0, mohuZnovu = () => kde < historie.length - 1;
+function obnov() { stav.projekt = JSON.parse(historie[kde]); stav.projekt.zmeneno = Date.now(); stav.vyber = null; hlidejPodlazi(); naplanujUlozeni(); oznam('model'); oznam('vyber'); }
+function hlidejPodlazi() { const p = stav.projekt; if (!najdiPodlazi(p, stav.podlazi)) { stav.podlazi = (najdiPodlazi(p, p.zakladni) || p.podlazi[0]).id; oznam('podlazi'); } }
+// Přepne zobrazené podlaží (zruší výběr)
+export function nastavPodlazi(id) { if (stav.podlazi === id || !najdiPodlazi(stav.projekt, id)) return; stav.podlazi = id; stav.vyber = null; oznam('podlazi'); oznam('vyber'); }
+export const aktivniPodlazi = () => najdiPodlazi(stav.projekt, stav.podlazi) || stav.projekt.podlazi[0];
+export function zpet() { if (mohuZpet()) { kde--; obnov(); } }
+export function znovu() { if (mohuZnovu()) { kde++; obnov(); } }
+export function vyber(v) { stav.vyber = v; oznam('vyber'); }
+export const vybranaMistnost = () => stav.projekt?.mistnosti.find(m => m.id === stav.vyber?.mistnost) || null;
+
+function naplanujUlozeni() { clearTimeout(casovac); casovac = setTimeout(ulozHned, 500); }
+export async function ulozHned() {
+  clearTimeout(casovac); const p = stav.projekt; if (!p) return;
+  try { await ulo.uloz(JSON.parse(JSON.stringify(p))); } catch (e) { console.warn(e); }
+  const z = { id: p.id, nazev: p.nazev, zmeneno: p.zmeneno, mistnosti: p.mistnosti.length, podlazi: p.podlazi.length }, i = stav.seznam.findIndex(s => s.id === p.id);
+  if (i >= 0) stav.seznam[i] = z; else stav.seznam.unshift(z);
+  try { localStorage.setItem('zamereni.posledni', p.id); } catch { /* bez úložiště */ }
+  oznam('seznam');
+}
+function nastav(p) { stav.projekt = doplnProjekt(p); stav.vyber = null; stav.podlazi = (najdiPodlazi(stav.projekt, stav.projekt.zakladni) || stav.projekt.podlazi[0]).id; historie = [JSON.stringify(stav.projekt)]; kde = 0; oznam('projekt'); oznam('model'); oznam('vyber'); }
+// doplní chybějící pole u starších nebo importovaných projektů
+export function doplnProjekt(p) {
+  const v = novyProjekt(p.nazev || 'Zaměření'), q = { ...v, ...p, nast: { ...v.nast, ...(p.nast || {}) } };
+  if (p.nast?.tl && !p.nast.tlObvod) q.nast.tlObvod = p.nast.tl;
+  q.podlazi = (Array.isArray(p.podlazi) && p.podlazi.length ? p.podlazi : v.podlazi).map(x => ({ nazev: '', z: 0, kv: 2.9, ...x, id: x.id || noveId() }));
+  if (!q.podlazi.some(x => x.id === q.zakladni)) q.zakladni = q.podlazi[0].id;
+  q.mistnosti = (p.mistnosti || []).filter(m => Array.isArray(m.body)).map(m => ({ vyska: VYCHOZI.vyska, ...m, id: m.id || noveId(), podlazi: q.podlazi.some(x => x.id === m.podlazi) ? m.podlazi : q.zakladni,
+    otvory: (m.otvory || []).map(o => ({ panty: 'L', dovnitr: true, z: 0, ...o, id: o.id || noveId() })) }));
+  q.schodiste = (p.schodiste || []).filter(s => q.podlazi.some(x => x.id === s.podlazi)).map(s => ({ ...VYCHOZI.schodiste, x: 0, y: 0, ...s, id: s.id || noveId() }));
+  q.strecha = { ...VYCHOZI.strecha, typ: 'zadna', ...(p.strecha || {}) };
+  if (typeof q.teren !== 'number') q.teren = -0.3;
+  if (!Array.isArray(q.rezy)) q.rezy = [];
+  return prepocitejUrovne(q);
+}
+
+export async function nactiVse(horke) {
+  let vse = []; try { vse = await ulo.vse(); } catch { /* prázdné */ }
+  stav.seznam = vse.map(p => ({ id: p.id, nazev: p.nazev, zmeneno: p.zmeneno, mistnosti: (p.mistnosti || []).length, podlazi: (p.podlazi || []).length || 1 })).sort((a, b) => b.zmeneno - a.zmeneno);
+  let posledni = null; try { posledni = localStorage.getItem('zamereni.posledni'); } catch { /* bez úložiště */ }
+  const p = horke?.projekt || vse.find(q => q.id === posledni) || vse.sort((a, b) => b.zmeneno - a.zmeneno)[0];
+  nastav(p || ukazka());   // ukázka se uloží až po první úpravě
+  oznam('seznam');
+}
+export async function otevri(id) { await ulozHned(); const p = id === 'ukazka' && !stav.seznam.some(s => s.id === id) ? ukazka() : await ulo.nacti(id); if (!p) return false; nastav(p); try { localStorage.setItem('zamereni.posledni', id); } catch { /* nic */ } return true; }
+export async function novy(nazev) { await ulozHned(); nastav(novyProjekt(nazev)); await ulozHned(); return stav.projekt; }
+export async function smaz(id) {
+  clearTimeout(casovac); await ulo.smaz(id); stav.seznam = stav.seznam.filter(s => s.id !== id);
+  if (stav.projekt?.id === id) { const dalsi = stav.seznam[0] && await ulo.nacti(stav.seznam[0].id); nastav(dalsi || ukazka()); }
+  oznam('seznam');
+}
+export async function duplikuj(id) {
+  await ulozHned(); const p = await ulo.nacti(id); if (!p) return null;
+  const k = { ...JSON.parse(JSON.stringify(p)), id: noveId(), nazev: p.nazev + ' (kopie)', zmeneno: Date.now() };
+  await ulo.uloz(k); stav.seznam.unshift({ id: k.id, nazev: k.nazev, zmeneno: k.zmeneno, mistnosti: k.mistnosti.length, podlazi: (k.podlazi || []).length || 1 }); oznam('seznam'); return k;
+}
+export async function importuj(text) {
+  const d = JSON.parse(text); if (!d || !Array.isArray(d.mistnosti)) throw new Error('Soubor neobsahuje projekt zaměření.');
+  await ulozHned(); nastav({ ...d, id: noveId(), zmeneno: Date.now() }); await ulozHned(); return stav.projekt;
+}
+export const exportuj = () => JSON.stringify(stav.projekt, null, 1);
+
+addEventListener('pagehide', () => { if (stav.projekt && kde > 0) ulozHned(); });
