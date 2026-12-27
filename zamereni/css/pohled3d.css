@@ -1,0 +1,39 @@
+/* Pohled 3D: plátno s modelem a ovladače, které plavou nad ním. Barvy jen z proměnných vzhledu. */
+.p3d canvas{display:block;outline:none;cursor:grab}
+.p3d canvas:active{cursor:grabbing}
+
+/* tlačítka nad plátnem: zapnutá volba je vybarvená inkoustem (obecné pravidlo pro .tl v nástrojích přebíjí barvu pozadí) */
+.p3d .tl[aria-pressed=true]{background:var(--ink);color:var(--papir);box-shadow:0 1px 6px rgba(0,0,0,.22)}
+.p3d .tl:disabled{opacity:.5}
+
+/* směr pohledu vlevo nahoře, vedle něj zbyde místo na sloupec s tlačítky vpravo */
+.p3d-pohledy{left:max(0px,env(safe-area-inset-left));top:0;right:calc(56px + env(safe-area-inset-right));overflow-x:auto;scrollbar-width:none;-webkit-overflow-scrolling:touch}
+.p3d-pohledy::-webkit-scrollbar{display:none}
+.p3d-pohledy .tl{flex:none;padding:0 12px}
+.p3d-akce{right:max(0px,env(safe-area-inset-right));top:0}
+
+/* dole: podlaží, rozložení a řez; na širokém displeji v jedné řadě, na telefonu pod sebou */
+.p3d-dole{position:absolute;left:max(0px,env(safe-area-inset-left));right:max(0px,env(safe-area-inset-right));bottom:0;z-index:5;display:flex;flex-wrap:wrap;align-items:flex-end;gap:6px 14px;padding:6px;pointer-events:none}
+.p3d-dole>*{pointer-events:auto}
+.p3d-urovne{position:static;padding:0;flex-wrap:wrap;max-width:100%}
+.p3d-urovne .tl{padding:0 13px}
+.p3d-rez{flex:1 1 250px;max-width:430px;display:flex;align-items:center;gap:10px;min-height:44px;padding:0 12px;border-radius:var(--r);background:var(--papir);color:var(--ink);font-weight:600;box-shadow:0 1px 6px rgba(0,0,0,.22),inset 0 0 0 1px var(--linka)}
+.p3d-rez input{flex:1;height:44px;margin:0;padding:0;font-size:16px;accent-color:var(--akcent);touch-action:pan-y;cursor:pointer}
+.p3d-rez output{flex:none;min-width:66px;text-align:right;font-variant-numeric:tabular-nums}
+
+/* popisek vybrané místnosti: drží se nad místností, plátno pod ním jde dál otáčet (na dotyk reaguje jen tlačítko) */
+.p3d-stitek{position:absolute;left:0;top:0;z-index:6;display:flex;flex-direction:column;align-items:center;gap:6px;pointer-events:none;will-change:transform}
+.p3d-jmeno{max-width:230px;padding:6px 12px;border-radius:12px;background:var(--ink);color:var(--papir);box-shadow:var(--stin);text-align:center;line-height:1.2}
+.p3d-jmeno b{display:block;font-size:16px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.p3d-jmeno span{font-size:14px;font-variant-numeric:tabular-nums;opacity:.85}
+.p3d-stitek .tl{pointer-events:auto;box-shadow:var(--stin)}
+.p3d-bod{position:absolute;left:0;top:0;z-index:6;width:12px;height:12px;border-radius:50%;background:var(--akcent);box-shadow:0 0 0 2px var(--papir),0 1px 4px rgba(0,0,0,.4);pointer-events:none;will-change:transform}
+
+/* nabídka uložení modelu */
+.p3d-ulozit{display:flex;align-items:center;gap:14px;width:100%;min-height:64px;padding:10px 12px;border:0;border-radius:var(--r);background:var(--plocha);color:var(--ink);text-align:start;cursor:pointer;touch-action:manipulation}
+.p3d-ulozit:disabled{opacity:.5;cursor:default}
+.p3d-ulozit svg{flex:none}
+.p3d-ulozit b{display:block;font-size:17px}
+.p3d-ulozit small{display:block;font-size:14px;line-height:1.3;color:var(--tlum)}
+
+.p3d-zprava p{max-width:460px}

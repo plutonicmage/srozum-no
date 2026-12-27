@@ -47,8 +47,14 @@ export function odsad(B, d) {
     return [u.p[0] + u.e[0] * t, u.p[1] + u.e[1] * t];
   });
 }
-// Hlavní směr stěn (radiány, 0…π/2) a natočení
-export function hlavniSmer(B) { let c = 0, s = 0; for (let i = 0; i < B.length; i++) { const a = B[i], b = B[(i + 1) % B.length], x = b[0] - a[0], y = b[1] - a[1], l = Math.hypot(x, y), t = 4 * Math.atan2(y, x); c += l * l * Math.cos(t); s += l * l * Math.sin(t); } return Math.atan2(s, c) / 4; }
+// Hlavní směr stěn (radiány, −π/4…π/4) a natočení. Šikmé stěny (zkosený roh, arkýř) ho nesmí vychýlit: po prvním odhadu se počítají už jen stěny do 15° od nalezených os.
+export function hlavniSmer(B) {
+  const H = B.map((a, i) => { const b = B[(i + 1) % B.length], x = b[0] - a[0], y = b[1] - a[1]; return [x * x + y * y, 4 * Math.atan2(y, x)]; });
+  const soucet = u => { let c = 0, s = 0; for (const [w, t] of H) if (u == null || Math.cos(t - u) > 0.5) { c += w * Math.cos(t); s += w * Math.sin(t); } return [c, s]; };
+  let [c, s] = soucet(null);
+  for (let k = 0; k < 3; k++) { const [c2, s2] = soucet(Math.atan2(s, c)); if (!c2 && !s2) break; [c, s] = [c2, s2]; }
+  return Math.atan2(s, c) / 4;
+}
 export const otoc = (B, a, o = [0, 0]) => { const c = Math.cos(a), s = Math.sin(a); return B.map(([x, y]) => [o[0] + c * (x - o[0]) - s * (y - o[1]), o[1] + s * (x - o[0]) + c * (y - o[1])]); };
 // Natočí obrys tak, aby hlavní směr stěn ležel v osách (kolem prvního bodu)
 export const doOs = B => otoc(B, -hlavniSmer(B), B[0]);
@@ -73,15 +79,17 @@ export function prepocitejUrovne(p) {
 export function nazvyPodlazi(p) { const k = Math.max(0, p.podlazi.findIndex(q => q.id === p.zakladni)); return p.podlazi.map((_, i) => i >= k ? `${i - k + 1}.NP` : `${k - i}.PP`); }
 // kde: 'nad' (nad nejvyšší) | 'pod' (pod nejnižší)
 export function pridejPodlazi(p, kde = 'nad', vlast = {}) {
-  const pod = { id: noveId(), nazev: '', z: 0, kv: vlast.kv ?? 2.9, ...vlast };
+  const pod = { id: noveId(), nazev: '', z: 0, ...vlast, kv: vlast.kv ?? 2.9 };   // kv až za vlast: předané kv: undefined nesmí výchozí výšku přepsat
   if (kde === 'pod') p.podlazi.unshift(pod); else p.podlazi.push(pod);
   if (!vlast.nazev) pod.nazev = nazvyPodlazi(p)[p.podlazi.indexOf(pod)];
   prepocitejUrovne(p); return pod;
 }
 export function smazPodlazi(p, id) {
-  if (p.podlazi.length < 2) return false;
+  if (p.podlazi.length < 2 || !najdiPodlazi(p, id)) return false;
+  const stare = new Map(nazvyPodlazi(p).map((n, i) => [p.podlazi[i].id, n]));
   p.podlazi = p.podlazi.filter(q => q.id !== id); p.mistnosti = p.mistnosti.filter(m => m.podlazi !== id); p.schodiste = (p.schodiste || []).filter(s => s.podlazi !== id); p.prvky = (p.prvky || []).filter(k => k.podlazi !== id);
   if (p.zakladni === id) p.zakladni = p.podlazi[0].id;
+  const nove = nazvyPodlazi(p); p.podlazi.forEach((q, i) => { if (!q.nazev || q.nazev === stare.get(q.id)) q.nazev = nove[i]; });   // podlaží, která uživatel nepřejmenoval, se přečíslují (jinak by po smazání 2.NP zůstalo 1.NP a 3.NP)
   prepocitejUrovne(p); return true;
 }
 // Po zaměření výšek: konstrukční výška = světlá výška + tloušťka stropu (dokud ji uživatel nezadal sám)
